@@ -379,8 +379,8 @@ bool ApproachBlock::refreshTargetFromDetections(
   }
 
   const OdomInfo& odom = world_->odom();
-  const double c = std::cos(odom.yaw);
-  const double s = std::sin(odom.yaw);
+  const double c = std::cos(world_->chassisYaw());
+  const double s = std::sin(world_->chassisYaw());
 
   bool found = false;
   double best_dist = lock_gate_;
@@ -437,8 +437,8 @@ void ApproachBlock::targetInBody(double& body_x, double& body_y) const
   const OdomInfo& odom = world_->odom();
   const double dx = target_x_ - odom.x;
   const double dy = target_y_ - odom.y;
-  const double c = std::cos(odom.yaw);
-  const double s = std::sin(odom.yaw);
+  const double c = std::cos(world_->chassisYaw());
+  const double s = std::sin(world_->chassisYaw());
   body_x = c * dx + s * dy;
   body_y = -s * dx + c * dy;
 }

@@ -38,6 +38,12 @@ void WorldModel::onOdom(const nav_msgs::OdometryConstPtr& msg)
   const double new_yaw = std::atan2(2.0 * (q.w * q.z + q.x * q.y),
                                     1.0 - 2.0 * (q.y * q.y + q.z * q.z));
 
+  if (!have_initial_yaw_)
+  {
+    have_initial_yaw_ = true;
+    initial_yaw_ = new_yaw;
+  }
+
   if (odom_.valid)
   {
     const double dt =
@@ -70,10 +76,23 @@ bool WorldModel::odomFresh(double max_age_s) const
   return age_s <= max_age_s;
 }
 
+double WorldModel::chassisYaw() const
+{
+  const double yaw = odom_.yaw + chassis_yaw_offset_;
+  return std::atan2(std::sin(yaw), std::cos(yaw));
+}
+
+double WorldModel::initialChassisYaw() const
+{
+  const double yaw = initial_yaw_ + chassis_yaw_offset_;
+  return std::atan2(std::sin(yaw), std::cos(yaw));
+}
+
 void WorldModel::onBlocks(const BlockDetectionArrayConstPtr& msg)
 {
   blocks_ = msg;
   blocks_rx_ = std::chrono::steady_clock::now();
+  ++blocks_seq_;
 }
 
 bool WorldModel::blocksFresh(double max_age_s) const
@@ -89,10 +108,31 @@ bool WorldModel::blocksFresh(double max_age_s) const
   return age_s <= max_age_s;
 }
 
+void WorldModel::onNearBlocks(const Detection2DArrayConstPtr& msg)
+{
+  near_blocks_ = msg;
+  near_blocks_rx_ = std::chrono::steady_clock::now();
+  ++near_blocks_seq_;
+}
+
+bool WorldModel::nearBlocksFresh(double max_age_s) const
+{
+  if (!near_blocks_)
+  {
+    return false;
+  }
+  const double age_s =
+      std::chrono::duration<double>(std::chrono::steady_clock::now() -
+                                    near_blocks_rx_)
+          .count();
+  return age_s <= max_age_s;
+}
+
 void WorldModel::onFineAlign(const FineAlignFeedbackConstPtr& msg)
 {
   fine_align_.valid = msg->valid;
   fine_align_.ready = msg->ready_to_enclose;
+  fine_align_.centered = msg->centered;
   fine_align_.target_in_frame = msg->target_in_frame;
   fine_align_.vx = msg->vx;
   fine_align_.vy = msg->vy;

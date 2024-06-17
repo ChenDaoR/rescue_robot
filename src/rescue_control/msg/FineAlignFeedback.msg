@@ -5,7 +5,8 @@
 std_msgs/Header header
 
 bool valid              # 本周期有可用估计
-bool ready_to_enclose   # 物块已确认在框内，可以抬框/落框
+bool ready_to_enclose   # 物块已确认在框内且周围没有第二块，可以直接落框
+bool centered           # 目标锚点已稳定落在中心邻域内（不要求只有一块）
 bool target_in_frame    # 近端目标区域内出现目标，可用于流程一触发打散
 float32 vx              # 建议车体速度，+x 前，m/s
 float32 vy              # 建议车体速度，+y 左，m/s

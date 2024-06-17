@@ -96,6 +96,7 @@ private:
   double scatter_turn_timeout_ = 8.0;
   double scatter_rest_angle_deg_ = 135.0;
   double scatter_rest_settle_ = 0.5;
+  double scatter_pushed_m_ = 0.0;
   double spin_yaw_deg_ = 999.0;
   double timeout_ = 20.0;
 

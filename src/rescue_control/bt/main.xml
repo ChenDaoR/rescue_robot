@@ -1,13 +1,15 @@
 <?xml version="1.0"?>
 <!--
-  正式比赛树：流程零（越障出发）→ 流程一（冲向中心区撞散物块）→ 流程二（套取物块）。
-  每个流程子树内部自带 RunOnce，只执行一次；后续流程在 Sequence 内顺序追加。
+  正式比赛树：流程零（越障出发）→ 流程一（冲向中心区撞散物块）→
+  循环 [流程二（套取物块）→ 流程三（运输到本方安全区）]。
+  KeepRunningUntilFailure 在流程二 360° 无目标失败时结束整场任务。
   外层 ReactiveSequence 的守卫由树外看门狗兜底，两者语义保持一致。
 -->
 <root BTCPP_format="4" main_tree_to_execute="MainTree">
   <include path="flows/departure.xml"/>
   <include path="flows/charge_center.xml"/>
   <include path="flows/capture_blocks.xml"/>
+  <include path="flows/transport_safe_zone.xml"/>
 
   <BehaviorTree ID="MainTree">
     <ReactiveSequence>
@@ -63,24 +65,17 @@
                  scatter_rest_settle="{scatter_rest_settle}"
                  spin_yaw_deg="{spin_yaw_deg}"/>
 
-        <SubTree ID="CaptureBlocks"
-                 max_attempts="{max_attempts}"
+        <KeepRunningUntilFailure>
+          <Sequence>
+            <SubTree ID="CaptureBlocks"
                  target_class_mask="{target_class_mask}"
                  backoff_speed="{backoff_speed}"
                  backoff_max_distance="{backoff_max_distance}"
-                 backoff_view_range_min="{backoff_view_range_min}"
-                 backoff_view_range_max="{backoff_view_range_max}"
-                 backoff_view_lateral="{backoff_view_lateral}"
-                 backoff_view_stable="{backoff_view_stable}"
-                 backoff_segment_distance="{backoff_segment_distance}"
                  backoff_segment_settle="{backoff_segment_settle}"
                  backoff_view_window="{backoff_view_window}"
                  backoff_view_hits="{backoff_view_hits}"
                  odom_timeout="{odom_timeout}"
                  blocks_timeout="{blocks_timeout}"
-                 spin_yaw_deg="{spin_yaw_deg}"
-                 backoff_unwind_wz="{backoff_unwind_wz}"
-                 backoff_unwind_tol_deg="{backoff_unwind_tol_deg}"
                  target_min_conf="{target_min_conf}"
                  target_range_min="{target_range_min}"
                  target_range_max="{target_range_max}"
@@ -92,6 +87,21 @@
                  target_range="{target_range}"
                  target_bearing_deg="{target_bearing_deg}"
                  target_conf="{target_conf}"
+                 search_turn_step_deg="{search_turn_step_deg}"
+                 search_turn_wz="{search_turn_wz}"
+                 search_turn_dir="{search_turn_dir}"
+                 search_turn_timeout="{search_turn_timeout}"
+                 search_scan_timeout="{search_scan_timeout}"
+                 search_wait_timeout="{search_wait_timeout}"
+                 search_hard_fail="{search_hard_fail}"
+                 near_search_min_conf="{near_search_min_conf}"
+                 near_confirm_dwell="{near_confirm_dwell}"
+                 zone_valid="{zone_valid}"
+                 zone_x_min="{zone_x_min}"
+                 zone_x_max="{zone_x_max}"
+                 zone_y_min="{zone_y_min}"
+                 zone_y_max="{zone_y_max}"
+                 near_zone_suppress_margin="{near_zone_suppress_margin}"
                  approach_speed="{approach_speed}"
                  approach_gain="{approach_gain}"
                  approach_max_wz="{approach_max_wz}"
@@ -109,6 +119,8 @@
                  fine_wz_max="{fine_wz_max}"
                  fine_min_confidence="{fine_min_confidence}"
                  fine_stop_settle="{fine_stop_settle}"
+                 fine_forbidden_dwell="{fine_forbidden_dwell}"
+                 gate_wait_timeout="{gate_wait_timeout}"
                  gate_guard_window="{gate_guard_window}"
                  gate_guard_min_suitable="{gate_guard_min_suitable}"
                  gate_guard_timeout="{gate_guard_timeout}"
@@ -120,8 +132,6 @@
                  capture_micro_step_distance="{capture_micro_step_distance}"
                  capture_micro_max_steps="{capture_micro_max_steps}"
                  capture_micro_settle="{capture_micro_settle}"
-                 capture_suitable_dwell="{capture_suitable_dwell}"
-                 capture_confirm_min_hits="{capture_confirm_min_hits}"
                  capture_push_speed="{capture_push_speed}"
                  capture_push_distance="{capture_push_distance}"
                  capture_push_settle="{capture_push_settle}"
@@ -136,10 +146,61 @@
                  capture_backoff_speed="{capture_backoff_speed}"
                  capture_backoff_distance="{capture_backoff_distance}"
                  capture_backoff_settle="{capture_backoff_settle}"
-                 capture_max_cycles="{capture_max_cycles}"
-                 capture_timeout="{capture_timeout}"/>
+                 capture_timeout="{capture_timeout}"
+                 post_enclose_enable="{post_enclose_enable}"
+                 post_enclose_wait_timeout="{post_enclose_wait_timeout}"
+                 post_enclose_window="{post_enclose_window}"
+                 post_enclose_min_hits="{post_enclose_min_hits}"
+                 post_enclose_min_score="{post_enclose_min_score}"
+                 post_enclose_class_mask="{post_enclose_class_mask}"
+                 post_enclose_center_u="{post_enclose_center_u}"
+                 post_enclose_center_v="{post_enclose_center_v}"
+                 post_enclose_deadband="{post_enclose_deadband}"
+                 post_enclose_turn_deg="{post_enclose_turn_deg}"
+                 post_enclose_turn_wz="{post_enclose_turn_wz}"
+                 post_enclose_settle="{post_enclose_settle}"
+                 post_enclose_timeout="{post_enclose_timeout}"/>
 
-        <Idle/>
+            <SubTree ID="TransportSafeZone"
+                     servo_id="{servo_id}"
+                     target_class="{target_class}"
+                     odom_timeout="{odom_timeout}"
+                     flow3_stage_distance="{flow3_stage_distance}"
+                     flow3_push_distance="{flow3_push_distance}"
+                     flow3_sub_area_offset="{flow3_sub_area_offset}"
+                     flow3_zone_margin="{flow3_zone_margin}"
+                     flow3_map_rotation_deg="{flow3_map_rotation_deg}"
+                     flow3_pre_push_distance="{flow3_pre_push_distance}"
+                     flow3_pre_push_speed="{flow3_pre_push_speed}"
+                     flow3_transport_speed="{flow3_transport_speed}"
+                     flow3_transport_pos_gain="{flow3_transport_pos_gain}"
+                     flow3_transport_yaw_gain="{flow3_transport_yaw_gain}"
+                     flow3_transport_max_wz="{flow3_transport_max_wz}"
+                     flow3_slow_radius="{flow3_slow_radius}"
+                     flow3_pos_tol="{flow3_pos_tol}"
+                     flow3_yaw_tol_deg="{flow3_yaw_tol_deg}"
+                     flow3_align_timeout="{flow3_align_timeout}"
+                     flow3_align_dwell="{flow3_align_dwell}"
+                     flow3_pose_settle="{flow3_pose_settle}"
+                     flow3_lift_settle="{flow3_lift_settle}"
+                     flow3_push_angle_deg="{flow3_push_angle_deg}"
+                     flow3_push_speed="{flow3_push_speed}"
+                     flow3_push_timeout="{flow3_push_timeout}"
+                     flow3_push_servo_settle="{flow3_push_servo_settle}"
+                     flow3_push_settle="{flow3_push_settle}"
+                     flow3_stall_window="{flow3_stall_window}"
+                     flow3_stall_min_progress="{flow3_stall_min_progress}"
+                     flow3_handoff_distance="{flow3_handoff_distance}"
+                     flow3_handoff_speed="{flow3_handoff_speed}"
+                     flow3_handoff_settle="{flow3_handoff_settle}"
+                     flow3_timeout="{flow3_timeout}"
+                     zone_valid="{zone_valid}"
+                     zone_x_min="{zone_x_min}"
+                     zone_x_max="{zone_x_max}"
+                     zone_y_min="{zone_y_min}"
+                     zone_y_max="{zone_y_max}"/>
+          </Sequence>
+        </KeepRunningUntilFailure>
       </Sequence>
     </ReactiveSequence>
   </BehaviorTree>

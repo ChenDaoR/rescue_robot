@@ -72,6 +72,7 @@ class NearAlignNode(object):
         self.tracked = None            # dict(u, v, score, class)
         self.track_miss_since = None
         self.zone_since = None
+        self.geom_since = None
         self.last_log_time = 0.0
         self.last_state = None
 
@@ -182,13 +183,14 @@ class NearAlignNode(object):
             "score=%.2f", best['class'], best['u'], best['v'], best['score'])
         return best, None
 
-    def _publish(self, valid, ready, target_in_frame, vx, vy, wz, err_u,
-                 err_v, confidence, state, frame_id):
+    def _publish(self, valid, ready, centered, target_in_frame, vx, vy, wz,
+                 err_u, err_v, confidence, state, frame_id):
         msg = FineAlignFeedback()
         msg.header.stamp = rospy.Time.now()
         msg.header.frame_id = frame_id
         msg.valid = valid
         msg.ready_to_enclose = ready
+        msg.centered = centered
         msg.target_in_frame = target_in_frame
         msg.vx = vx
         msg.vy = vy
@@ -209,6 +211,7 @@ class NearAlignNode(object):
         self.tracked = None
         self.track_miss_since = None
         self.zone_since = None
+        self.geom_since = None
 
     def run(self):
         rate = rospy.Rate(self.publish_rate)
@@ -225,8 +228,8 @@ class NearAlignNode(object):
 
             if msg_time is None or now - msg_time > self.lost_timeout:
                 self._reset_tracking()
-                self._publish(False, False, False, 0.0, 0.0, 0.0, 0.0, 0.0,
-                              0.0, 'no_target', msg.header.frame_id)
+                self._publish(False, False, False, False, 0.0, 0.0, 0.0, 0.0,
+                              0.0, 0.0, 'no_target', msg.header.frame_id)
                 self._log(now, 'no_target', 'no fresh detections')
                 rate.sleep()
                 continue
@@ -234,16 +237,16 @@ class NearAlignNode(object):
             targets, forbidden = self._candidates(msg)
             if not targets:
                 self._reset_tracking()
-                self._publish(False, False, False, 0.0, 0.0, 0.0, 0.0, 0.0,
-                              0.0, 'no_target', msg.header.frame_id)
+                self._publish(False, False, False, False, 0.0, 0.0, 0.0, 0.0,
+                              0.0, 0.0, 'no_target', msg.header.frame_id)
                 self._log(now, 'no_target', 'no target-class detections')
                 rate.sleep()
                 continue
 
             target, override = self._current_target(targets, now)
             if target is None:
-                self._publish(False, False, False, 0.0, 0.0, 0.0, 0.0, 0.0,
-                              0.0, override or 'no_target',
+                self._publish(False, False, False, False, 0.0, 0.0, 0.0, 0.0,
+                              0.0, 0.0, override or 'no_target',
                               msg.header.frame_id)
                 self._log(now, override or 'no_target',
                           'target association lost')
@@ -256,8 +259,19 @@ class NearAlignNode(object):
             e_u = target['u'] - self.u_center
             e_v = target['v'] - self.v_center
 
-            in_zone = (abs(e_u) <= self.u_tol and abs(e_v) <= self.v_tol and
-                       not forbidden_in_zone and
+            # centered 只看几何中心邻域，不要求只有一块；流程二用它判断
+            # “已居中、可以去读框口状态”，旁边有第二块时仍可继续。
+            geom_in_zone = (abs(e_u) <= self.u_tol and
+                            abs(e_v) <= self.v_tol)
+            if geom_in_zone:
+                if self.geom_since is None:
+                    self.geom_since = now
+            else:
+                self.geom_since = None
+            centered = geom_in_zone and \
+                (now - self.geom_since >= self.ready_dwell)
+
+            in_zone = (geom_in_zone and not forbidden_in_zone and
                        (not self.require_single or count_in_zone == 1))
             if in_zone:
                 if self.zone_since is None:
@@ -288,23 +302,23 @@ class NearAlignNode(object):
             target_in_frame = (abs(e_u) <= self.trigger_u_tol and
                                abs(e_v) <= self.trigger_v_tol and
                                not forbidden_in_zone)
-            self._publish(True, ready, target_in_frame, vx, vy, wz, e_u, e_v,
-                          target['score'], state, msg.header.frame_id)
+            self._publish(True, ready, centered, target_in_frame, vx, vy, wz,
+                          e_u, e_v, target['score'], state, msg.header.frame_id)
             self._log(
                 now, state,
                 'anchor=(%.3f, %.3f) err=(%+.3f, %+.3f) count=%d '
-                'forbidden=%s in_frame=%s score=%.2f '
+                'forbidden=%s centered=%s in_frame=%s score=%.2f '
                 'cmd=(%.3f, %.3f, %.3f) state=%s'
                 % (target['u'], target['v'], e_u, e_v, count_in_zone,
-                   forbidden_in_zone, target_in_frame, target['score'], vx, vy,
-                   wz, state))
+                   forbidden_in_zone, centered, target_in_frame,
+                   target['score'], vx, vy, wz, state))
 
             rate.sleep()
 
     def _on_shutdown(self):
         try:
-            self._publish(False, False, False, 0.0, 0.0, 0.0, 0.0, 0.0,
-                          0.0, 'shutdown', '')
+            self._publish(False, False, False, False, 0.0, 0.0, 0.0, 0.0,
+                          0.0, 0.0, 'shutdown', '')
         except Exception:
             pass
 

@@ -2,26 +2,12 @@
 
 #include <algorithm>
 #include <cmath>
-#include <vector>
 
 namespace rescue_control
 {
 
 namespace
 {
-
-struct Candidate
-{
-  int index = 0;
-  int class_id = 0;
-  double map_x = 0.0;
-  double map_y = 0.0;
-  double range = 0.0;
-  double bearing_rad = 0.0;
-  double confidence = 0.0;
-  int neighbors = 0;
-  double score = 0.0;
-};
 
 bool classAllowed(int class_mask, uint8_t class_id)
 {
@@ -30,6 +16,119 @@ bool classAllowed(int class_mask, uint8_t class_id)
 }
 
 }  // namespace
+
+bool findBestTarget(const WorldModel& world, const TargetFilter& filter,
+                    double odom_timeout, double blocks_timeout,
+                    TargetCandidate& best, std::string& reason,
+                    std::vector<TargetCandidate>* valid,
+                    std::vector<TargetCandidate>* filtered)
+{
+  if (!world.odomFresh(odom_timeout))
+  {
+    reason = "odometry stale";
+    return false;
+  }
+  if (!world.blocksFresh(blocks_timeout) || !world.blocks())
+  {
+    reason = "no fresh detections";
+    return false;
+  }
+
+  const OdomInfo& odom = world.odom();
+  // blocks_camera 的 forward/left 是相机系；实车相机与底盘同向，
+  // 所以用底盘 yaw（odom body yaw + 雷达安装偏角）转到地图系。
+  const double chassis_yaw = world.chassisYaw();
+  const double c = std::cos(chassis_yaw);
+  const double s = std::sin(chassis_yaw);
+  const double corridor_rad = filter.corridor_deg * M_PI / 180.0;
+
+  std::vector<TargetCandidate> valid_storage;
+  std::vector<TargetCandidate> filtered_storage;
+  auto& valid_out = valid ? *valid : valid_storage;
+  auto& filtered_out = filtered ? *filtered : filtered_storage;
+  valid_out.clear();
+  filtered_out.clear();
+
+  const auto& detections = world.blocks()->detections;
+  for (size_t i = 0; i < detections.size(); ++i)
+  {
+    const auto& detection = detections[i];
+    if (!classAllowed(filter.class_mask, detection.class_id))
+    {
+      continue;
+    }
+    const double forward = detection.forward_m;
+    const double left = detection.left_m;
+    const double confidence = detection.confidence;
+    if (!std::isfinite(forward) || !std::isfinite(left) ||
+        !std::isfinite(confidence) || confidence < filter.min_conf)
+    {
+      continue;
+    }
+
+    TargetCandidate candidate;
+    candidate.index = static_cast<int>(i);
+    candidate.class_id = static_cast<int>(detection.class_id);
+    candidate.map_x = odom.x + c * forward - s * left;
+    candidate.map_y = odom.y + s * forward + c * left;
+    candidate.range = std::hypot(forward, left);
+    candidate.bearing_rad = std::atan2(left, forward);
+    candidate.confidence = confidence;
+    if (filter.zone_valid && candidate.map_x >= filter.zone_x_min &&
+        candidate.map_x <= filter.zone_x_max &&
+        candidate.map_y >= filter.zone_y_min &&
+        candidate.map_y <= filter.zone_y_max)
+    {
+      continue;
+    }
+    valid_out.push_back(candidate);
+
+    if (candidate.range < filter.range_min ||
+        candidate.range > filter.range_max)
+    {
+      continue;
+    }
+    if (std::fabs(candidate.bearing_rad) > corridor_rad)
+    {
+      continue;
+    }
+    filtered_out.push_back(candidate);
+  }
+
+  if (filtered_out.empty())
+  {
+    reason = "no selectable target";
+    return false;
+  }
+
+  for (auto& candidate : filtered_out)
+  {
+    candidate.neighbors = 0;
+    for (const auto& other : valid_out)
+    {
+      if (other.index == candidate.index)
+      {
+        continue;
+      }
+      const double dx = other.map_x - candidate.map_x;
+      const double dy = other.map_y - candidate.map_y;
+      if (std::hypot(dx, dy) <= filter.isolation_radius)
+      {
+        ++candidate.neighbors;
+      }
+    }
+    candidate.score = 10.0 * candidate.neighbors + candidate.range -
+                      0.5 * candidate.confidence;
+  }
+
+  best = *std::min_element(filtered_out.begin(), filtered_out.end(),
+                           [](const TargetCandidate& a,
+                              const TargetCandidate& b) {
+                             return a.score < b.score;
+                           });
+  reason.clear();
+  return true;
+}
 
 SelectTarget::SelectTarget(const std::string& name,
                            const BT::NodeConfig& config,
@@ -67,21 +166,16 @@ BT::PortsList SelectTarget::providedPorts()
 
 BT::NodeStatus SelectTarget::tick()
 {
-  int class_mask = 1;
-  double min_conf = 0.5;
-  double range_min = 0.5;
-  double range_max = 1.3;
-  double corridor_deg = 35.0;
-  double isolation_radius = 0.3;
+  TargetFilter filter;
   double odom_timeout = 0.5;
   double blocks_timeout = 0.4;
 
-  if (!getInput("class_mask", class_mask) ||
-      !getInput("min_conf", min_conf) ||
-      !getInput("range_min", range_min) ||
-      !getInput("range_max", range_max) ||
-      !getInput("corridor_deg", corridor_deg) ||
-      !getInput("isolation_radius", isolation_radius) ||
+  if (!getInput("class_mask", filter.class_mask) ||
+      !getInput("min_conf", filter.min_conf) ||
+      !getInput("range_min", filter.range_min) ||
+      !getInput("range_max", filter.range_max) ||
+      !getInput("corridor_deg", filter.corridor_deg) ||
+      !getInput("isolation_radius", filter.isolation_radius) ||
       !getInput("odom_timeout", odom_timeout) ||
       !getInput("blocks_timeout", blocks_timeout))
   {
@@ -89,45 +183,45 @@ BT::NodeStatus SelectTarget::tick()
     return BT::NodeStatus::FAILURE;
   }
 
-  if (!std::isfinite(min_conf) || !std::isfinite(range_min) ||
-      !std::isfinite(range_max) || !std::isfinite(corridor_deg) ||
-      !std::isfinite(isolation_radius) || !std::isfinite(odom_timeout) ||
+  if (!std::isfinite(filter.min_conf) || !std::isfinite(filter.range_min) ||
+      !std::isfinite(filter.range_max) || !std::isfinite(filter.corridor_deg) ||
+      !std::isfinite(filter.isolation_radius) || !std::isfinite(odom_timeout) ||
       !std::isfinite(blocks_timeout))
   {
     ROS_ERROR("[SelectTarget:%s] non-finite parameter", name().c_str());
     return BT::NodeStatus::FAILURE;
   }
 
-  if (class_mask < 0)
+  if (filter.class_mask < 0)
   {
     ROS_WARN("[SelectTarget:%s] invalid class_mask %d, using 1",
-             name().c_str(), class_mask);
-    class_mask = 1;
+             name().c_str(), filter.class_mask);
+    filter.class_mask = 1;
   }
-  if (min_conf < 0.0 || min_conf > 1.0)
+  if (filter.min_conf < 0.0 || filter.min_conf > 1.0)
   {
     ROS_WARN("[SelectTarget:%s] invalid min_conf %.2f, using 0.5",
-             name().c_str(), min_conf);
-    min_conf = 0.5;
+             name().c_str(), filter.min_conf);
+    filter.min_conf = 0.5;
   }
-  if (range_min <= 0.0 || range_max <= range_min)
+  if (filter.range_min <= 0.0 || filter.range_max <= filter.range_min)
   {
     ROS_WARN("[SelectTarget:%s] invalid range [%.2f, %.2f], using [0.5, 1.3]",
-             name().c_str(), range_min, range_max);
-    range_min = 0.5;
-    range_max = 1.3;
+             name().c_str(), filter.range_min, filter.range_max);
+    filter.range_min = 0.5;
+    filter.range_max = 1.3;
   }
-  if (corridor_deg <= 0.0 || corridor_deg > 180.0)
+  if (filter.corridor_deg <= 0.0 || filter.corridor_deg > 180.0)
   {
     ROS_WARN("[SelectTarget:%s] invalid corridor %.1f deg, using 35",
-             name().c_str(), corridor_deg);
-    corridor_deg = 35.0;
+             name().c_str(), filter.corridor_deg);
+    filter.corridor_deg = 35.0;
   }
-  if (isolation_radius <= 0.0)
+  if (filter.isolation_radius <= 0.0)
   {
     ROS_WARN("[SelectTarget:%s] invalid isolation_radius %.2f, using 0.3",
-             name().c_str(), isolation_radius);
-    isolation_radius = 0.3;
+             name().c_str(), filter.isolation_radius);
+    filter.isolation_radius = 0.3;
   }
   if (odom_timeout <= 0.0)
   {
@@ -138,97 +232,43 @@ BT::NodeStatus SelectTarget::tick()
     blocks_timeout = 0.4;
   }
 
-  if (!world_->odomFresh(odom_timeout))
+  std::vector<TargetCandidate> valid;
+  std::vector<TargetCandidate> filtered;
+  TargetCandidate best;
+  std::string reason;
+  if (!findBestTarget(*world_, filter, odom_timeout, blocks_timeout, best,
+                      reason, &valid, &filtered))
   {
-    ROS_WARN("[SelectTarget:%s] odometry stale (> %.2f s), cannot select",
-             name().c_str(), odom_timeout);
-    return BT::NodeStatus::FAILURE;
-  }
-  if (!world_->blocksFresh(blocks_timeout) || !world_->blocks())
-  {
-    ROS_WARN("[SelectTarget:%s] no fresh detections (> %.2f s), cannot select",
-             name().c_str(), blocks_timeout);
+    if (reason == "odometry stale")
+    {
+      ROS_WARN("[SelectTarget:%s] odometry stale (> %.2f s), cannot select",
+               name().c_str(), odom_timeout);
+    }
+    else if (reason == "no fresh detections")
+    {
+      ROS_WARN("[SelectTarget:%s] no fresh detections (> %.2f s), cannot select",
+               name().c_str(), blocks_timeout);
+    }
+    else
+    {
+      ROS_WARN("[SelectTarget:%s] no selectable target "
+               "(class_mask=0x%02x conf>=%.2f range=[%.2f, %.2f] m "
+               "corridor=%.1f deg)", name().c_str(), filter.class_mask,
+               filter.min_conf, filter.range_min, filter.range_max,
+               filter.corridor_deg);
+    }
     return BT::NodeStatus::FAILURE;
   }
 
   const OdomInfo& odom = world_->odom();
-  const double c = std::cos(odom.yaw);
-  const double s = std::sin(odom.yaw);
-  const double corridor_rad = corridor_deg * M_PI / 180.0;
-
-  std::vector<Candidate> valid;
-  std::vector<Candidate> filtered;
-
-  const auto& detections = world_->blocks()->detections;
-  for (size_t i = 0; i < detections.size(); ++i)
-  {
-    const auto& detection = detections[i];
-    if (!classAllowed(class_mask, detection.class_id))
-    {
-      continue;
-    }
-    const double forward = detection.forward_m;
-    const double left = detection.left_m;
-    const double confidence = detection.confidence;
-    if (!std::isfinite(forward) || !std::isfinite(left) ||
-        !std::isfinite(confidence) || confidence < min_conf)
-    {
-      continue;
-    }
-
-    Candidate candidate;
-    candidate.index = static_cast<int>(i);
-    candidate.class_id = static_cast<int>(detection.class_id);
-    candidate.map_x = odom.x + c * forward - s * left;
-    candidate.map_y = odom.y + s * forward + c * left;
-    candidate.range = std::hypot(forward, left);
-    candidate.bearing_rad = std::atan2(left, forward);
-    candidate.confidence = confidence;
-    valid.push_back(candidate);
-
-    if (candidate.range < range_min || candidate.range > range_max)
-    {
-      continue;
-    }
-    if (std::fabs(candidate.bearing_rad) > corridor_rad)
-    {
-      continue;
-    }
-    filtered.push_back(candidate);
-  }
-
   ROS_INFO("[SelectTarget:%s] robot=(%.2f, %.2f, %.1f deg) total=%zu "
            "valid=%zu in_range_corridor=%zu", name().c_str(), odom.x, odom.y,
-           odom.yaw * 180.0 / M_PI, detections.size(), valid.size(),
-           filtered.size());
+           world_->chassisYaw() * 180.0 / M_PI,
+           world_->blocks()->detections.size(),
+           valid.size(), filtered.size());
 
-  if (filtered.empty())
+  for (const auto& candidate : filtered)
   {
-    ROS_WARN("[SelectTarget:%s] no selectable target "
-             "(class_mask=0x%02x conf>=%.2f range=[%.2f, %.2f] m "
-             "corridor=%.1f deg)", name().c_str(), class_mask, min_conf,
-             range_min, range_max, corridor_deg);
-    return BT::NodeStatus::FAILURE;
-  }
-
-  for (auto& candidate : filtered)
-  {
-    candidate.neighbors = 0;
-    for (const auto& other : valid)
-    {
-      if (other.index == candidate.index)
-      {
-        continue;
-      }
-      const double dx = other.map_x - candidate.map_x;
-      const double dy = other.map_y - candidate.map_y;
-      if (std::hypot(dx, dy) <= isolation_radius)
-      {
-        ++candidate.neighbors;
-      }
-    }
-    candidate.score = 10.0 * candidate.neighbors + candidate.range -
-                      0.5 * candidate.confidence;
     ROS_INFO("[SelectTarget:%s] candidate #%d class=%d map=(%.2f, %.2f) "
              "range=%.2f m bearing=%.1f deg conf=%.2f neighbors=%d score=%.2f",
              name().c_str(), candidate.index, candidate.class_id,
@@ -236,12 +276,6 @@ BT::NodeStatus SelectTarget::tick()
              candidate.bearing_rad * 180.0 / M_PI, candidate.confidence,
              candidate.neighbors, candidate.score);
   }
-
-  const Candidate& best =
-      *std::min_element(filtered.begin(), filtered.end(),
-                        [](const Candidate& a, const Candidate& b) {
-                          return a.score < b.score;
-                        });
 
   if (!setOutput("target_x", best.map_x) ||
       !setOutput("target_y", best.map_y) ||

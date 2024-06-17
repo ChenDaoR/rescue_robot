@@ -319,6 +319,7 @@ BT::NodeStatus VisionServoCharge::onStart()
   wait_start_ = now;
   last_log_ = now;
   trigger_active_ = false;
+  scatter_pushed_m_ = 0.0;
   near_servo_logged_ = false;
   phase_ = Phase::kWaitingOdom;
   publishZero();
@@ -416,13 +417,19 @@ BT::NodeStatus VisionServoCharge::onRunning()
 
   if (traveled_m >= distance_)
   {
+    // 到点后不再直接结束：无条件原地自转一周，把中心区的物块扫开，
+    // 然后由 kScatterRest 把框抬回 135°，交给流程二。
     publishZero();
-    phase_ = Phase::kDone;
-    spin_yaw_deg_ = 999.0;
-    setOutput("spin_yaw_deg", spin_yaw_deg_);
-    ROS_INFO("[VisionServoCharge:%s] distance reached: %.2f m in %.2f s "
-             "(no scatter trigger)", name().c_str(), traveled_m, elapsed);
-    return BT::NodeStatus::SUCCESS;
+    spin_last_yaw_ = world_->odom().yaw;
+    spin_accum_rad_ = 0.0;
+    scatter_start_time_ = now;
+    scatter_pushed_m_ = 0.0;
+    phase_ = Phase::kScatterSpin;
+    ROS_INFO("[VisionServoCharge:%s] distance reached: %.2f m in %.2f s; "
+             "mandatory spin %.1f deg at %.2f rad/s dir=%d", name().c_str(),
+             traveled_m, elapsed, scatter_turn_deg_, scatter_turn_wz_,
+             scatter_turn_dir_);
+    return BT::NodeStatus::RUNNING;
   }
 
   if (elapsed >= timeout_)
@@ -591,6 +598,7 @@ void VisionServoCharge::beginScatter(
 {
   publishZero();
   scatter_start_time_ = now;
+  scatter_pushed_m_ = 0.0;
   trigger_active_ = true;
   servo_settle_start_ = now;
   phase_ = Phase::kScatterDrop;
@@ -651,6 +659,7 @@ BT::NodeStatus VisionServoCharge::runScatterPush(
   if (pushed >= scatter_extra_distance_)
   {
     publishZero();
+    scatter_pushed_m_ = pushed;
     spin_last_yaw_ = odom.yaw;
     spin_accum_rad_ = 0.0;
     scatter_start_time_ = now;
@@ -759,7 +768,7 @@ BT::NodeStatus VisionServoCharge::runScatterRest(
   spin_yaw_deg_ = 999.0;
   setOutput("spin_yaw_deg", spin_yaw_deg_);
   ROS_INFO("[VisionServoCharge:%s] scatter done: pushed %.2f m, spun %.1f deg, "
-           "frame back to %.1f deg", name().c_str(), scatter_extra_distance_,
+           "frame back to %.1f deg", name().c_str(), scatter_pushed_m_,
            scatter_turn_deg_, scatter_rest_angle_deg_);
   return BT::NodeStatus::SUCCESS;
 }

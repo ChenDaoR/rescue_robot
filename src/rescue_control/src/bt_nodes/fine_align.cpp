@@ -17,6 +17,10 @@ double secondsSince(const std::chrono::steady_clock::time_point& t)
       .count();
 }
 
+// 目标连续丢失超过这个时间就失败，让外层重新搜索；
+// 避免反馈一直新鲜但 state=no_target 时原地等满 timeout_（默认 15 s）。
+constexpr double kNoTargetDwell = 1.5;  // s
+
 }  // namespace
 
 FineAlign::FineAlign(const std::string& name, const BT::NodeConfig& config,
@@ -44,6 +48,9 @@ BT::PortsList FineAlign::providedPorts()
                                  "minimum feedback confidence for ready"),
            BT::InputPort<double>("stop_settle", 0.2,
                                  "zero-speed settle before success, seconds"),
+           BT::InputPort<double>("forbidden_dwell", 0.3,
+                                 "stop and hand over to the frame gate after "
+                                 "the center zone is blocked this long, s"),
            BT::InputPort<double>("odom_timeout", 0.5,
                                  "max accepted odometry age, seconds") };
 }
@@ -58,6 +65,7 @@ BT::NodeStatus FineAlign::onStart()
       !getInput("wz_max", wz_max_) ||
       !getInput("min_confidence", min_confidence_) ||
       !getInput("stop_settle", stop_settle_) ||
+      !getInput("forbidden_dwell", forbidden_dwell_) ||
       !getInput("odom_timeout", odom_timeout_))
   {
     ROS_ERROR("[FineAlign:%s] missing input port", name().c_str());
@@ -70,7 +78,7 @@ BT::NodeStatus FineAlign::onStart()
       !std::isfinite(timeout_) || !std::isfinite(vx_max_) ||
       !std::isfinite(vy_max_) || !std::isfinite(wz_max_) ||
       !std::isfinite(min_confidence_) || !std::isfinite(stop_settle_) ||
-      !std::isfinite(odom_timeout_))
+      !std::isfinite(forbidden_dwell_) || !std::isfinite(odom_timeout_))
   {
     ROS_ERROR("[FineAlign:%s] non-finite parameter", name().c_str());
     publishZero();
@@ -114,6 +122,10 @@ BT::NodeStatus FineAlign::onStart()
   {
     stop_settle_ = 0.0;
   }
+  if (forbidden_dwell_ < 0.0)
+  {
+    forbidden_dwell_ = 0.0;
+  }
   if (odom_timeout_ <= 0.0)
   {
     odom_timeout_ = 0.5;
@@ -124,14 +136,16 @@ BT::NodeStatus FineAlign::onStart()
   wait_start_ = now;
   last_log_ = now;
   saw_feedback_ = false;
+  have_forbidden_since_ = false;
+  tracking_no_target_ = false;
   phase_ = Phase::kWaitingFeedback;
   publishZero();
 
   ROS_INFO("[FineAlign:%s] params: feedback_timeout=%.2f s wait_timeout=%.2f s "
            "timeout=%.1f s clamp vx=%.3f vy=%.3f wz=%.3f min_conf=%.2f "
-           "stop_settle=%.2f s", name().c_str(), feedback_timeout_,
-           wait_timeout_, timeout_, vx_max_, vy_max_, wz_max_,
-           min_confidence_, stop_settle_);
+           "stop_settle=%.2f s forbidden_dwell=%.2f s", name().c_str(),
+           feedback_timeout_, wait_timeout_, timeout_, vx_max_, vy_max_,
+           wz_max_, min_confidence_, stop_settle_, forbidden_dwell_);
   return BT::NodeStatus::RUNNING;
 }
 
@@ -181,12 +195,47 @@ BT::NodeStatus FineAlign::onRunning()
                feedback.confidence);
     }
 
-    if (feedback.ready && feedback.confidence >= min_confidence_)
+    if (feedback.state == "forbidden")
+    {
+      if (!have_forbidden_since_)
+      {
+        have_forbidden_since_ = true;
+        forbidden_since_ = now;
+        ROS_WARN("[FineAlign:%s] danger block in the center zone; waiting "
+                 "%.2f s before handing over to the frame gate",
+                 name().c_str(), forbidden_dwell_);
+      }
+      else if (secondsSince(forbidden_since_) >= forbidden_dwell_)
+      {
+        publishZero();
+        ROS_WARN("[FineAlign:%s] danger block still in the center zone after "
+                 "%.2f s; stop and let the frame gate decide",
+                 name().c_str(), secondsSince(forbidden_since_));
+        if (stop_settle_ <= 0.0)
+        {
+          phase_ = Phase::kDone;
+          return BT::NodeStatus::SUCCESS;
+        }
+        phase_ = Phase::kStopping;
+        stop_start_ = now;
+        return BT::NodeStatus::RUNNING;
+      }
+    }
+    else
+    {
+      have_forbidden_since_ = false;
+    }
+
+    if (feedback.valid && (feedback.ready || feedback.centered) &&
+        feedback.confidence >= min_confidence_)
     {
       publishZero();
-      ROS_INFO("[FineAlign:%s] ready_to_enclose: state=%s confidence=%.2f; "
-               "zero velocity, settling %.2f s", name().c_str(),
-               feedback.state.c_str(), feedback.confidence, stop_settle_);
+      ROS_INFO("[FineAlign:%s] %s: state=%s centered=%d ready=%d "
+               "confidence=%.2f; zero velocity, settling %.2f s",
+               name().c_str(),
+               feedback.ready ? "ready_to_enclose" : "centered",
+               feedback.state.c_str(), feedback.centered ? 1 : 0,
+               feedback.ready ? 1 : 0, feedback.confidence, stop_settle_);
       if (stop_settle_ <= 0.0)
       {
         phase_ = Phase::kDone;
@@ -199,6 +248,7 @@ BT::NodeStatus FineAlign::onRunning()
 
     if (feedback.valid)
     {
+      tracking_no_target_ = false;
       const double vx = std::clamp(feedback.vx, -vx_max_, vx_max_);
       const double vy = std::clamp(feedback.vy, -vy_max_, vy_max_);
       const double wz = std::clamp(feedback.wz, -wz_max_, wz_max_);
@@ -216,6 +266,19 @@ BT::NodeStatus FineAlign::onRunning()
     else
     {
       publishZero();
+      if (!tracking_no_target_)
+      {
+        tracking_no_target_ = true;
+        no_target_since_ = now;
+      }
+      if (secondsSince(no_target_since_) >= kNoTargetDwell)
+      {
+        phase_ = Phase::kDone;
+        ROS_ERROR("[FineAlign:%s] target lost for %.1f s (state=%s); "
+                  "aborting so the tree can re-search", name().c_str(),
+                  secondsSince(no_target_since_), feedback.state.c_str());
+        return BT::NodeStatus::FAILURE;
+      }
       if (secondsSince(last_log_) >= 1.0)
       {
         last_log_ = now;
@@ -255,8 +318,8 @@ BT::NodeStatus FineAlign::onRunning()
   {
     publishZero();
     phase_ = Phase::kDone;
-    ROS_ERROR("[FineAlign:%s] timeout after %.1f s without ready_to_enclose",
-              name().c_str(), secondsSince(start_time_));
+    ROS_ERROR("[FineAlign:%s] timeout after %.1f s without centered/ready "
+              "feedback", name().c_str(), secondsSince(start_time_));
     return BT::NodeStatus::FAILURE;
   }
 

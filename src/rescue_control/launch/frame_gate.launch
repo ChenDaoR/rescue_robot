@@ -30,9 +30,9 @@
        bbox_scale 以底边中点为锚收缩，收掉 YOLO 框偏大的部分。
        safe_margin 向内收（判断“这一块稳稳可套”）；
        risk_extra 向外扩（判断“别的块会不会被一起套”）。 -->
-  <arg name="bbox_scale" default="0.80"/>
+  <arg name="bbox_scale" default="0.9"/>
   <arg name="safe_margin" default="0.0"/>
-  <arg name="risk_extra" default="0.01"/>
+  <arg name="risk_extra" default="0.005"/>
 
   <!-- 只在 135° 常态下判定；打散 155° 时 gate 发布 valid=false。 -->
   <arg name="servo_cmd_topic" default="/decision/cmd_servo"/>

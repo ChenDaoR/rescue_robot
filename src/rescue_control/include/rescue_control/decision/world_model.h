@@ -6,6 +6,7 @@
 
 #include <nav_msgs/Odometry.h>
 #include <rescue_control/BlockDetectionArray.h>
+#include <rescue_control/Detection2DArray.h>
 #include <rescue_control/FieldStatus.h>
 #include <rescue_control/FineAlignFeedback.h>
 #include <rescue_control/FrameGateFeedback.h>
@@ -43,6 +44,7 @@ struct FineAlignInfo
 {
   bool valid = false;
   bool ready = false;
+  bool centered = false;
   bool target_in_frame = false;
   double vx = 0.0;
   double vy = 0.0;
@@ -90,6 +92,7 @@ public:
   void onEvent(const VehicleEventConstPtr& msg);
   void onOdom(const nav_msgs::OdometryConstPtr& msg);
   void onBlocks(const BlockDetectionArrayConstPtr& msg);
+  void onNearBlocks(const Detection2DArrayConstPtr& msg);
   void onFineAlign(const FineAlignFeedbackConstPtr& msg);
   void onFrameGate(const FrameGateFeedbackConstPtr& msg);
 
@@ -104,11 +107,34 @@ public:
   const OdomInfo& odom() const { return odom_; }
   // 最近一次里程计距今不超过 max_age_s 才算可用。
   bool odomFresh(double max_age_s) const;
+  // 节点启动后收到的第一帧 odom yaw。
+  // 注意：这是 FAST-LIO body（雷达/IMU）的 yaw，不是底盘车头 yaw。
+  bool hasInitialYaw() const { return have_initial_yaw_; }
+  double initialYaw() const { return initial_yaw_; }
+
+  // 雷达/IMU（odom body）相对底盘车头的安装偏角（rad，左正）。
+  // odom_aligned 的 +x 是相机光轴；实车相机与底盘同向、雷达斜装约 +45.5°，
+  // 因此底盘 yaw = odom yaw + offset。绝对朝向和 map->车体换轴必须用它。
+  void setChassisYawOffset(double offset_rad) { chassis_yaw_offset_ = offset_rad; }
+  double chassisYawOffset() const { return chassis_yaw_offset_; }
+  // 底盘在 odom_aligned 地图系中的 yaw（绝对朝向用这个，不要直接用 odom().yaw）。
+  double chassisYaw() const;
+  // 启动时底盘在 odom_aligned 地图系中的 yaw。
+  // odom_aligned 的 +x 就是上电时相机/底盘朝向，因此正常应≈0。
+  double initialChassisYaw() const;
 
   // 最新一帧相机系检测。没有收到过时返回空指针。
   const BlockDetectionArrayConstPtr& blocks() const { return blocks_; }
   // 最近一次检测距今不超过 max_age_s 才算可用。
   bool blocksFresh(double max_age_s) const;
+  // 检测帧序号：每收到一帧自增，搜索节点用它在观察窗口内按帧计数。
+  uint64_t blocksSeq() const { return blocks_seq_; }
+
+  // 最近一帧 camera2 原始检测（近端相机，不做坐标转换）。
+  const Detection2DArrayConstPtr& nearBlocks() const { return near_blocks_; }
+  bool nearBlocksFresh(double max_age_s) const;
+  // camera2 检测帧序号，供观察窗口按帧计数。
+  uint64_t nearBlocksSeq() const { return near_blocks_seq_; }
 
   // 最近一次近距校准反馈。没有收到过时 received=false。
   const FineAlignInfo& fineAlign() const { return fine_align_; }
@@ -125,8 +151,15 @@ private:
   bool estop_ = false;
   FieldInfo field_;
   OdomInfo odom_;
+  bool have_initial_yaw_ = false;
+  double initial_yaw_ = 0.0;
+  double chassis_yaw_offset_ = 0.0;
   BlockDetectionArrayConstPtr blocks_;
   std::chrono::steady_clock::time_point blocks_rx_{};
+  uint64_t blocks_seq_ = 0;
+  Detection2DArrayConstPtr near_blocks_;
+  std::chrono::steady_clock::time_point near_blocks_rx_{};
+  uint64_t near_blocks_seq_ = 0;
   FineAlignInfo fine_align_;
   FrameGateInfo frame_gate_;
 };

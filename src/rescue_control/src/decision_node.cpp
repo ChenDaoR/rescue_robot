@@ -15,12 +15,20 @@
 #include <rescue_control/bt_nodes/departure.h>
 #include <rescue_control/bt_nodes/fine_align.h>
 #include <rescue_control/bt_nodes/frame_gate_guard.h>
+#include <rescue_control/bt_nodes/gate_conditions.h>
 #include <rescue_control/bt_nodes/guards.h>
 #include <rescue_control/bt_nodes/log.h>
 #include <rescue_control/bt_nodes/motion.h>
+#include <rescue_control/bt_nodes/offset_capture.h>
+#include <rescue_control/bt_nodes/post_enclose_turn.h>
+#include <rescue_control/bt_nodes/retry_unless_hard_fail.h>
+#include <rescue_control/bt_nodes/scatter_action.h>
+#include <rescue_control/bt_nodes/search_for_target.h>
 #include <rescue_control/bt_nodes/select_target.h>
 #include <rescue_control/bt_nodes/servo.h>
 #include <rescue_control/bt_nodes/servo_set.h>
+#include <rescue_control/bt_nodes/target_source_is.h>
+#include <rescue_control/bt_nodes/transport_safe_zone.h>
 #include <rescue_control/decision/world_model.h>
 
 namespace rescue_control
@@ -77,6 +85,8 @@ public:
     pnh_.param("odom_topic", odom_topic_,
                std::string("/block_perception/odom_aligned"));
     pnh_.param("odom_timeout", odom_timeout_, 0.5);
+    pnh_.param("chassis_yaw_offset_deg", chassis_yaw_offset_deg_, 45.5);
+    world_.setChassisYawOffset(chassis_yaw_offset_deg_ * M_PI / 180.0);
     pnh_.param("cruise_speed", cruise_speed_, 0.3);
     pnh_.param("charge_distance", charge_distance_, 2.0);
     pnh_.param("servo_id", servo_id_, 2);
@@ -155,7 +165,6 @@ public:
     pnh_.param("gate_guard_timeout", gate_guard_timeout_, 3.0);
     pnh_.param("enclose_angle_deg", enclose_angle_deg_, 160.0);
     pnh_.param("enclose_settle", enclose_settle_, 1.0);
-    pnh_.param("max_attempts", max_attempts_, 2);
 
     // 流程二：框内数量判定 + 自适应搜索（微调 / 前推打散 / 后退重找）。
     pnh_.param("frame_gate_topic", frame_gate_topic_,
@@ -176,6 +185,67 @@ public:
     pnh_.param("capture_backoff_settle", capture_backoff_settle_, 0.2);
     pnh_.param("capture_max_cycles", capture_max_cycles_, 3);
     pnh_.param("capture_timeout", capture_timeout_, 30.0);
+
+    // 流程二：固定后退 + 分步扫描 + 简化框口分支。
+    pnh_.param("search_turn_step_deg", search_turn_step_deg_, 0.0);
+    pnh_.param("search_turn_wz", search_turn_wz_, 0.8);
+    pnh_.param("search_turn_dir", search_turn_dir_, 1);
+    pnh_.param("search_turn_timeout", search_turn_timeout_, 3.0);
+    pnh_.param("search_scan_timeout", search_scan_timeout_, 45.0);
+    pnh_.param("search_wait_timeout", search_wait_timeout_, 3.0);
+    pnh_.param("gate_wait_timeout", gate_wait_timeout_, 0.5);
+    pnh_.param("fine_forbidden_dwell", fine_forbidden_dwell_, 0.3);
+    pnh_.param("near_search_min_conf", near_search_min_conf_, 0.4);
+    pnh_.param("near_confirm_dwell", near_confirm_dwell_, 0.2);
+
+    // 流程二：落框后朝其他物块反方向微转（防止框边蹭到邻块把车撑起）。
+    pnh_.param("near_detections_topic", near_detections_topic_,
+               std::string("/camera2/detections"));
+    pnh_.param("post_enclose_enable", post_enclose_enable_, true);
+    pnh_.param("post_enclose_wait_timeout", post_enclose_wait_timeout_, 1.0);
+    pnh_.param("post_enclose_window", post_enclose_window_, 0.5);
+    pnh_.param("post_enclose_min_hits", post_enclose_min_hits_, 2);
+    pnh_.param("post_enclose_min_score", post_enclose_min_score_, 0.5);
+    pnh_.param("post_enclose_class_mask", post_enclose_class_mask_, 15);
+    pnh_.param("post_enclose_center_u", post_enclose_center_u_, 0.5);
+    pnh_.param("post_enclose_center_v", post_enclose_center_v_, 0.77);
+    pnh_.param("post_enclose_deadband", post_enclose_deadband_, 0.02);
+    pnh_.param("post_enclose_turn_deg", post_enclose_turn_deg_, 6.0);
+    pnh_.param("post_enclose_turn_wz", post_enclose_turn_wz_, 0.25);
+    pnh_.param("post_enclose_settle", post_enclose_settle_, 0.2);
+    pnh_.param("post_enclose_timeout", post_enclose_timeout_, 3.0);
+
+    // 流程三：运输到本方安全区。
+    pnh_.param("flow3_stage_distance", flow3_stage_distance_, 0.38);
+    pnh_.param("flow3_push_distance", flow3_push_distance_, 0.35);
+    pnh_.param("flow3_sub_area_offset", flow3_sub_area_offset_, 0.22);
+    pnh_.param("flow3_zone_margin", flow3_zone_margin_, 0.10);
+    pnh_.param("flow3_pre_push_distance", flow3_pre_push_distance_, 0.12);
+    pnh_.param("flow3_pre_push_speed", flow3_pre_push_speed_, 0.08);
+    pnh_.param("flow3_transport_speed", flow3_transport_speed_, 0.30);
+    pnh_.param("flow3_transport_pos_gain", flow3_transport_pos_gain_, 1.5);
+    pnh_.param("flow3_transport_yaw_gain", flow3_transport_yaw_gain_, 2.0);
+    pnh_.param("flow3_transport_max_wz", flow3_transport_max_wz_, 0.8);
+    pnh_.param("flow3_slow_radius", flow3_slow_radius_, 0.15);
+    pnh_.param("flow3_pos_tol", flow3_pos_tol_, 0.03);
+    pnh_.param("flow3_yaw_tol_deg", flow3_yaw_tol_deg_, 3.0);
+    pnh_.param("flow3_map_rotation_deg", flow3_map_rotation_deg_, 0.0);
+    pnh_.param("flow3_align_timeout", flow3_align_timeout_, 12.0);
+    pnh_.param("flow3_align_dwell", flow3_align_dwell_, 0.2);
+    pnh_.param("flow3_pose_settle", flow3_pose_settle_, 0.3);
+    pnh_.param("flow3_lift_settle", flow3_lift_settle_, 0.5);
+    pnh_.param("flow3_push_angle_deg", flow3_push_angle_deg_, 100.0);
+    pnh_.param("flow3_push_speed", flow3_push_speed_, 0.12);
+    pnh_.param("flow3_push_timeout", flow3_push_timeout_, 8.0);
+    pnh_.param("flow3_push_servo_settle", flow3_push_servo_settle_, 0.5);
+    pnh_.param("flow3_push_settle", flow3_push_settle_, 0.2);
+    pnh_.param("flow3_stall_window", flow3_stall_window_, 1.0);
+    pnh_.param("flow3_stall_min_progress", flow3_stall_min_progress_, 0.01);
+    pnh_.param("flow3_handoff_distance", flow3_handoff_distance_, 0.45);
+    pnh_.param("flow3_handoff_speed", flow3_handoff_speed_, 0.15);
+    pnh_.param("flow3_handoff_settle", flow3_handoff_settle_, 0.2);
+    pnh_.param("flow3_timeout", flow3_timeout_, 40.0);
+    pnh_.param("near_zone_suppress_margin", near_zone_suppress_margin_, 0.8);
 
     if (tick_rate_ <= 0.0)
     {
@@ -484,11 +554,6 @@ public:
                enclose_settle_);
       enclose_settle_ = 1.0;
     }
-    if (max_attempts_ < 1)
-    {
-      ROS_WARN("[decision] invalid max_attempts %d, using 2", max_attempts_);
-      max_attempts_ = 2;
-    }
     if (!std::isfinite(capture_hold_settle_) || capture_hold_settle_ < 0.0)
     {
       capture_hold_settle_ = 0.3;
@@ -552,6 +617,101 @@ public:
     if (!std::isfinite(capture_timeout_) || capture_timeout_ <= 0.0)
     {
       capture_timeout_ = 30.0;
+    }
+    if (!std::isfinite(search_turn_step_deg_) || search_turn_step_deg_ < 0.0)
+    {
+      search_turn_step_deg_ = 0.0;
+    }
+    if (!std::isfinite(search_turn_wz_) || search_turn_wz_ <= 0.0)
+    {
+      search_turn_wz_ = 0.8;
+    }
+    if (search_turn_dir_ != 1 && search_turn_dir_ != -1)
+    {
+      search_turn_dir_ = 1;
+    }
+    if (!std::isfinite(search_turn_timeout_) || search_turn_timeout_ <= 0.0)
+    {
+      search_turn_timeout_ = 3.0;
+    }
+    if (!std::isfinite(search_scan_timeout_) || search_scan_timeout_ <= 0.0)
+    {
+      search_scan_timeout_ = 45.0;
+    }
+    if (!std::isfinite(search_wait_timeout_) || search_wait_timeout_ <= 0.0)
+    {
+      search_wait_timeout_ = 3.0;
+    }
+    if (!std::isfinite(gate_wait_timeout_) || gate_wait_timeout_ <= 0.0)
+    {
+      gate_wait_timeout_ = 0.5;
+    }
+    if (!std::isfinite(fine_forbidden_dwell_) ||
+        fine_forbidden_dwell_ < 0.0)
+    {
+      fine_forbidden_dwell_ = 0.3;
+    }
+    if (!std::isfinite(near_search_min_conf_) ||
+        near_search_min_conf_ < 0.0 || near_search_min_conf_ > 1.0)
+    {
+      near_search_min_conf_ = 0.4;
+    }
+    if (!std::isfinite(near_confirm_dwell_) || near_confirm_dwell_ < 0.0)
+    {
+      near_confirm_dwell_ = 0.2;
+    }
+    if (!std::isfinite(post_enclose_wait_timeout_) ||
+        post_enclose_wait_timeout_ <= 0.0)
+    {
+      post_enclose_wait_timeout_ = 1.0;
+    }
+    if (!std::isfinite(post_enclose_window_) || post_enclose_window_ <= 0.0)
+    {
+      post_enclose_window_ = 0.5;
+    }
+    if (post_enclose_min_hits_ < 1)
+    {
+      post_enclose_min_hits_ = 2;
+    }
+    if (!std::isfinite(post_enclose_min_score_) ||
+        post_enclose_min_score_ < 0.0 || post_enclose_min_score_ > 1.0)
+    {
+      post_enclose_min_score_ = 0.5;
+    }
+    if (post_enclose_class_mask_ <= 0)
+    {
+      post_enclose_class_mask_ = 15;
+    }
+    if (!std::isfinite(post_enclose_center_u_) || post_enclose_center_u_ < 0.0 ||
+        post_enclose_center_u_ > 1.0)
+    {
+      post_enclose_center_u_ = 0.5;
+    }
+    if (!std::isfinite(post_enclose_center_v_) || post_enclose_center_v_ < 0.0 ||
+        post_enclose_center_v_ > 1.0)
+    {
+      post_enclose_center_v_ = 0.77;
+    }
+    if (!std::isfinite(post_enclose_deadband_) ||
+        post_enclose_deadband_ < 0.0)
+    {
+      post_enclose_deadband_ = 0.02;
+    }
+    if (!std::isfinite(post_enclose_turn_deg_) || post_enclose_turn_deg_ <= 0.0)
+    {
+      post_enclose_turn_deg_ = 6.0;
+    }
+    if (!std::isfinite(post_enclose_turn_wz_) || post_enclose_turn_wz_ <= 0.0)
+    {
+      post_enclose_turn_wz_ = 0.25;
+    }
+    if (!std::isfinite(post_enclose_settle_) || post_enclose_settle_ < 0.0)
+    {
+      post_enclose_settle_ = 0.2;
+    }
+    if (!std::isfinite(post_enclose_timeout_) || post_enclose_timeout_ <= 0.0)
+    {
+      post_enclose_timeout_ = 3.0;
     }
 
     if (!std::isfinite(departure_speed_) || departure_speed_ <= 0.0)
@@ -792,6 +952,16 @@ public:
       ROS_WARN("[decision] frame_gate_topic is empty; adaptive capture search "
                "will fail waiting for feedback");
     }
+    if (!near_detections_topic_.empty())
+    {
+      near_detections_sub_ = nh_.subscribe(
+          near_detections_topic_, 5, &WorldModel::onNearBlocks, &world_);
+    }
+    else
+    {
+      ROS_WARN("[decision] near_detections_topic is empty; post-enclose nudge "
+               "will be skipped");
+    }
 
     cmd_vel_pub_ = nh_.advertise<geometry_msgs::Twist>("/decision/cmd_vel", 1);
     cmd_servo_pub_ =
@@ -821,6 +991,20 @@ public:
         "FineAlign", &cmd_vel_pub_, &world_);
     factory_.registerNodeType<AdaptiveCaptureSearch>(
         "AdaptiveCaptureSearch", &cmd_vel_pub_, &cmd_servo_pub_, &world_);
+    factory_.registerNodeType<SearchForTarget>(
+        "SearchForTarget", &cmd_vel_pub_, &world_);
+    factory_.registerNodeType<GateSuitable>("GateSuitable", &world_);
+    factory_.registerNodeType<GateSeparable>("GateSeparable", &world_);
+    factory_.registerNodeType<OffsetCapture>(
+        "OffsetCapture", &cmd_vel_pub_, &world_);
+    factory_.registerNodeType<ScatterAction>(
+        "ScatterAction", &cmd_vel_pub_, &cmd_servo_pub_, &world_);
+    factory_.registerNodeType<PostEncloseTurn>(
+        "PostEncloseTurn", &cmd_vel_pub_, &world_);
+    factory_.registerNodeType<TransportToSafeZone>(
+        "TransportToSafeZone", &cmd_vel_pub_, &cmd_servo_pub_, &world_);
+    factory_.registerNodeType<RetryUnlessHardFail>("RetryUnlessHardFail");
+    factory_.registerNodeType<TargetSourceIs>("TargetSourceIs");
     factory_.registerNodeType<FrameGateGuard>(
         "FrameGateGuard", &world_);
     factory_.registerNodeType<DriveStraightYawHold>(
@@ -922,7 +1106,6 @@ public:
     blackboard->set("gate_guard_timeout", gate_guard_timeout_);
     blackboard->set("enclose_angle_deg", enclose_angle_deg_);
     blackboard->set("enclose_settle", enclose_settle_);
-    blackboard->set("max_attempts", max_attempts_);
     blackboard->set("capture_hold_settle", capture_hold_settle_);
     blackboard->set("capture_micro_speed", capture_micro_speed_);
     blackboard->set("capture_micro_step_distance",
@@ -939,6 +1122,65 @@ public:
     blackboard->set("capture_backoff_settle", capture_backoff_settle_);
     blackboard->set("capture_max_cycles", capture_max_cycles_);
     blackboard->set("capture_timeout", capture_timeout_);
+    blackboard->set("search_turn_step_deg", search_turn_step_deg_);
+    blackboard->set("search_turn_wz", search_turn_wz_);
+    blackboard->set("search_turn_dir", search_turn_dir_);
+    blackboard->set("search_turn_timeout", search_turn_timeout_);
+    blackboard->set("search_scan_timeout", search_scan_timeout_);
+    blackboard->set("search_wait_timeout", search_wait_timeout_);
+    blackboard->set("gate_wait_timeout", gate_wait_timeout_);
+    blackboard->set("fine_forbidden_dwell", fine_forbidden_dwell_);
+    blackboard->set("near_search_min_conf", near_search_min_conf_);
+    blackboard->set("near_confirm_dwell", near_confirm_dwell_);
+    blackboard->set("post_enclose_enable", post_enclose_enable_);
+    blackboard->set("post_enclose_wait_timeout", post_enclose_wait_timeout_);
+    blackboard->set("post_enclose_window", post_enclose_window_);
+    blackboard->set("post_enclose_min_hits", post_enclose_min_hits_);
+    blackboard->set("post_enclose_min_score", post_enclose_min_score_);
+    blackboard->set("post_enclose_class_mask", post_enclose_class_mask_);
+    blackboard->set("post_enclose_center_u", post_enclose_center_u_);
+    blackboard->set("post_enclose_center_v", post_enclose_center_v_);
+    blackboard->set("post_enclose_deadband", post_enclose_deadband_);
+    blackboard->set("post_enclose_turn_deg", post_enclose_turn_deg_);
+    blackboard->set("post_enclose_turn_wz", post_enclose_turn_wz_);
+    blackboard->set("post_enclose_settle", post_enclose_settle_);
+    blackboard->set("post_enclose_timeout", post_enclose_timeout_);
+    blackboard->set("flow3_stage_distance", flow3_stage_distance_);
+    blackboard->set("flow3_push_distance", flow3_push_distance_);
+    blackboard->set("flow3_sub_area_offset", flow3_sub_area_offset_);
+    blackboard->set("flow3_zone_margin", flow3_zone_margin_);
+    blackboard->set("flow3_pre_push_distance", flow3_pre_push_distance_);
+    blackboard->set("flow3_pre_push_speed", flow3_pre_push_speed_);
+    blackboard->set("flow3_transport_speed", flow3_transport_speed_);
+    blackboard->set("flow3_transport_pos_gain", flow3_transport_pos_gain_);
+    blackboard->set("flow3_transport_yaw_gain", flow3_transport_yaw_gain_);
+    blackboard->set("flow3_transport_max_wz", flow3_transport_max_wz_);
+    blackboard->set("flow3_slow_radius", flow3_slow_radius_);
+    blackboard->set("flow3_pos_tol", flow3_pos_tol_);
+    blackboard->set("flow3_yaw_tol_deg", flow3_yaw_tol_deg_);
+    blackboard->set("flow3_map_rotation_deg", flow3_map_rotation_deg_);
+    blackboard->set("flow3_align_timeout", flow3_align_timeout_);
+    blackboard->set("flow3_align_dwell", flow3_align_dwell_);
+    blackboard->set("flow3_pose_settle", flow3_pose_settle_);
+    blackboard->set("flow3_lift_settle", flow3_lift_settle_);
+    blackboard->set("flow3_push_angle_deg", flow3_push_angle_deg_);
+    blackboard->set("flow3_push_speed", flow3_push_speed_);
+    blackboard->set("flow3_push_timeout", flow3_push_timeout_);
+    blackboard->set("flow3_push_servo_settle", flow3_push_servo_settle_);
+    blackboard->set("flow3_push_settle", flow3_push_settle_);
+    blackboard->set("flow3_stall_window", flow3_stall_window_);
+    blackboard->set("flow3_stall_min_progress", flow3_stall_min_progress_);
+    blackboard->set("flow3_handoff_distance", flow3_handoff_distance_);
+    blackboard->set("flow3_handoff_speed", flow3_handoff_speed_);
+    blackboard->set("flow3_handoff_settle", flow3_handoff_settle_);
+    blackboard->set("flow3_timeout", flow3_timeout_);
+    blackboard->set("near_zone_suppress_margin", near_zone_suppress_margin_);
+    blackboard->set("zone_valid", false);
+    blackboard->set("zone_x_min", 0.0);
+    blackboard->set("zone_x_max", 0.0);
+    blackboard->set("zone_y_min", 0.0);
+    blackboard->set("zone_y_max", 0.0);
+    blackboard->set("search_hard_fail", false);
 
     try
     {
@@ -958,6 +1200,9 @@ public:
              "odom_timeout=%.2f s odom_topic=%s",
              cruise_speed_, charge_distance_, charge_distance_remaining_,
              departure_distance_, odom_timeout_, odom_topic_.c_str());
+    ROS_INFO("[decision] chassis yaw offset=%.1f deg (odom body -> chassis, "
+             "left positive); absolute headings use odom.yaw + offset",
+             chassis_yaw_offset_deg_);
     ROS_INFO("[decision] flow0 departure: speed=%.3f m/s distance=%.2f m "
              "kp=%.2f kd=%.2f max_wz=%.2f stop_threshold=%.1f deg "
              "rotate_max_wz=%.2f exit_tol=%.1f deg timeout=%.1f s",
@@ -984,20 +1229,46 @@ public:
              scatter_mid_settle_, scatter_turn_deg_, scatter_turn_wz_,
              scatter_turn_dir_, scatter_turn_timeout_, scatter_rest_angle_deg_,
              scatter_rest_settle_);
-    ROS_INFO("[decision] flow2 backoff: speed=%.3f m/s max=%.2f m "
-             "view=[%.2f, %.2f] m lateral<=%.2f stable=%.2f s "
-             "segment=%.2f m settle=%.2f s window=%.2f s hits>=%d "
-             "unwind_wz=%.2f rad/s tol=%.1f deg",
-             backoff_speed_, backoff_max_distance_, backoff_view_range_min_,
-             backoff_view_range_max_, backoff_view_lateral_,
-             backoff_view_stable_, backoff_segment_distance_,
+    ROS_INFO("[decision] flow2 search: retreat=%.3f m at %.3f m/s "
+             "settle=%.2f s observe=%.2f s hits>=%d; turn step=%.1f deg "
+             "(<=0 auto corridor/2) wz=%.2f dir=%d timeout=%.1f s "
+             "scan_timeout=%.1f s; near(conf>=%.2f dwell=%.2f s)",
+             backoff_max_distance_, backoff_speed_,
              backoff_segment_settle_, backoff_view_window_,
-             backoff_view_hits_, backoff_unwind_wz_,
-             backoff_unwind_tol_deg_);
+             backoff_view_hits_, search_turn_step_deg_, search_turn_wz_,
+             search_turn_dir_, search_turn_timeout_, search_scan_timeout_,
+             near_search_min_conf_, near_confirm_dwell_);
     ROS_INFO("[decision] flow2 target: mask=0x%02x conf>=%.2f "
              "range=[%.2f, %.2f] m corridor=%.1f deg isolation=%.2f m",
              target_class_mask_, target_min_conf_, target_range_min_,
              target_range_max_, target_corridor_deg_, isolation_radius_);
+    ROS_INFO("[decision] flow2 post-enclose nudge: enable=%d topic=%s "
+             "window=%.2f s hits>=%d score>=%.2f mask=0x%02x "
+             "center=(%.2f, %.2f) deadband=%.3f turn=%.1f deg at %.2f rad/s "
+             "settle=%.2f s timeout=%.1f s",
+             post_enclose_enable_ ? 1 : 0, near_detections_topic_.c_str(),
+             post_enclose_window_, post_enclose_min_hits_,
+             post_enclose_min_score_, post_enclose_class_mask_,
+             post_enclose_center_u_, post_enclose_center_v_,
+             post_enclose_deadband_, post_enclose_turn_deg_,
+             post_enclose_turn_wz_, post_enclose_settle_,
+             post_enclose_timeout_);
+    ROS_INFO("[decision] flow3 transport: stage=%.3f m push=%.3f m "
+             "sub=%.3f m margin=%.2f map_rot=%.1f deg; pre-push %.3f m at "
+             "%.3f m/s; transport %.3f m/s gain=(%.2f, %.2f) slow=%.2f "
+             "pos_tol=%.3f yaw_tol=%.1f; push %.1f deg at %.3f m/s "
+             "timeout=%.1f; handoff %.3f m at %.3f m/s; near_zone_margin=%.2f; "
+             "timeout=%.1f s",
+             flow3_stage_distance_, flow3_push_distance_,
+             flow3_sub_area_offset_, flow3_zone_margin_,
+             flow3_map_rotation_deg_, flow3_pre_push_distance_,
+             flow3_pre_push_speed_,
+             flow3_transport_speed_, flow3_transport_pos_gain_,
+             flow3_transport_yaw_gain_, flow3_slow_radius_, flow3_pos_tol_,
+             flow3_yaw_tol_deg_, flow3_push_angle_deg_,
+             flow3_push_speed_, flow3_push_timeout_, flow3_handoff_distance_,
+             flow3_handoff_speed_, near_zone_suppress_margin_,
+             flow3_timeout_);
     ROS_INFO("[decision] flow2 approach: speed=%.3f m/s gain=%.2f max_wz=%.2f "
              "standoff=%.2f m align_tol=%.1f deg lock_gate=%.2f m "
              "lock_timeout=%.2f s", approach_speed_, approach_gain_,
@@ -1012,21 +1283,22 @@ public:
     ROS_INFO("[decision] flow2 gate guard: window=%.2f s min_suitable=%d "
              "timeout=%.1f s", gate_guard_window_, gate_guard_min_suitable_,
              gate_guard_timeout_);
-    ROS_INFO("[decision] flow2 enclose: angle=%.1f deg settle=%.2f s "
-             "max_attempts=%d", enclose_angle_deg_, enclose_settle_,
-             max_attempts_);
-    ROS_INFO("[decision] flow2 capture search: topic=%s hold_settle=%.2f s "
-             "micro(speed=%.3f step=%.3f max=%d settle=%.2f suitable_dwell=%.2f "
-             "confirm_hits=%d) "
+    ROS_INFO("[decision] flow2 enclose: angle=%.1f deg settle=%.2f s",
+             enclose_angle_deg_, enclose_settle_);
+    ROS_INFO("[decision] flow2 capture: topic=%s hold_settle=%.2f s "
+             "offset(speed=%.3f step=%.3f max=%d settle=%.2f) "
              "scatter(backoff=%.3f m, frame=%.1f deg, push=%.3f m, "
-             "spin=%.1f deg, rest=%.1f deg) max_cycles=%d timeout=%.1f s",
+             "spin=%.1f deg, rest=%.1f deg) "
+             "search(turn=%.1f deg wz=%.2f dir=%d timeout=%.1f s scan=%.1f s) "
+             "gate_wait=%.2f s forbidden_dwell=%.2f s",
              frame_gate_topic_.c_str(), capture_hold_settle_,
              capture_micro_speed_, capture_micro_step_distance_,
              capture_micro_max_steps_, capture_micro_settle_,
-             capture_suitable_dwell_, capture_confirm_min_hits_,
              capture_backoff_distance_, scatter_mid_angle_deg_,
              capture_push_distance_, scatter_turn_deg_,
-             scatter_rest_angle_deg_, capture_max_cycles_, capture_timeout_);
+             scatter_rest_angle_deg_, search_turn_step_deg_, search_turn_wz_,
+             search_turn_dir_, search_turn_timeout_, search_scan_timeout_,
+             gate_wait_timeout_, fine_forbidden_dwell_);
     return true;
   }
 
@@ -1059,7 +1331,11 @@ private:
     }
     if (world_.source() != 1)
     {
-      return "control source is not HOST";
+      const uint8_t src = world_.source();
+      const char* name =
+          src == 0 ? "rc" : (src == 2 ? "force-stop" : "unknown");
+      return "control source is not HOST (source=" + std::to_string(src) +
+             "/" + name + ")";
     }
     if (!world_.fieldKnown())
     {
@@ -1119,6 +1395,15 @@ private:
         last_status_ = status;
         ROS_INFO("[decision] tree status -> %s", statusName(status));
       }
+      if (status == BT::NodeStatus::FAILURE)
+      {
+        ROS_ERROR("[decision] tree FAILURE; mission stopped (restart the node "
+                  "to run again)");
+        fatal_ = true;
+        timer_.stop();
+        tree_->haltTree();
+        publishZero();
+      }
     }
     catch (const std::exception& e)
     {
@@ -1142,6 +1427,7 @@ private:
   ros::Subscriber blocks_sub_;
   ros::Subscriber fine_align_sub_;
   ros::Subscriber frame_gate_sub_;
+  ros::Subscriber near_detections_sub_;
   ros::Publisher cmd_vel_pub_;
   ros::Publisher cmd_servo_pub_;
   ros::Timer timer_;
@@ -1168,6 +1454,9 @@ private:
   double charge_distance_remaining_ = 0.0;
   std::string odom_topic_;
   double odom_timeout_ = 0.5;
+  // 雷达/IMU 相对底盘的安装偏角（deg，左正）。odom_aligned 报的是雷达 yaw，
+  // 底盘绝对朝向 = odom yaw + 这个偏角。实车相机与底盘同向、雷达斜装约 45.5°。
+  double chassis_yaw_offset_deg_ = 45.5;
   double cruise_speed_ = 0.3;
   double charge_distance_ = 2.0;
   int servo_id_ = 2;
@@ -1240,7 +1529,6 @@ private:
   double gate_guard_timeout_ = 3.0;
   double enclose_angle_deg_ = 160.0;
   double enclose_settle_ = 1.0;
-  int max_attempts_ = 2;
 
   std::string frame_gate_topic_;
   double capture_hold_settle_ = 0.3;
@@ -1258,6 +1546,60 @@ private:
   double capture_backoff_settle_ = 0.2;
   int capture_max_cycles_ = 3;
   double capture_timeout_ = 30.0;
+  double search_turn_step_deg_ = 0.0;
+  double search_turn_wz_ = 0.8;
+  int search_turn_dir_ = 1;
+  double search_turn_timeout_ = 3.0;
+  double search_scan_timeout_ = 45.0;
+  double search_wait_timeout_ = 3.0;
+  double gate_wait_timeout_ = 0.5;
+  double fine_forbidden_dwell_ = 0.3;
+  double near_search_min_conf_ = 0.4;
+  double near_confirm_dwell_ = 0.2;
+  std::string near_detections_topic_ = "/camera2/detections";
+  bool post_enclose_enable_ = true;
+  double post_enclose_wait_timeout_ = 1.0;
+  double post_enclose_window_ = 0.5;
+  int post_enclose_min_hits_ = 2;
+  double post_enclose_min_score_ = 0.5;
+  int post_enclose_class_mask_ = 15;
+  double post_enclose_center_u_ = 0.5;
+  double post_enclose_center_v_ = 0.77;
+  double post_enclose_deadband_ = 0.02;
+  double post_enclose_turn_deg_ = 6.0;
+  double post_enclose_turn_wz_ = 0.25;
+  double post_enclose_settle_ = 0.2;
+  double post_enclose_timeout_ = 3.0;
+  double flow3_stage_distance_ = 0.38;
+  double flow3_push_distance_ = 0.35;
+  double flow3_sub_area_offset_ = 0.22;
+  double flow3_zone_margin_ = 0.10;
+  double flow3_pre_push_distance_ = 0.12;
+  double flow3_pre_push_speed_ = 0.08;
+  double flow3_transport_speed_ = 0.30;
+  double flow3_transport_pos_gain_ = 1.5;
+  double flow3_transport_yaw_gain_ = 2.0;
+  double flow3_transport_max_wz_ = 0.8;
+  double flow3_slow_radius_ = 0.15;
+  double flow3_pos_tol_ = 0.03;
+  double flow3_yaw_tol_deg_ = 3.0;
+  double flow3_map_rotation_deg_ = 0.0;
+  double flow3_align_timeout_ = 12.0;
+  double flow3_align_dwell_ = 0.2;
+  double flow3_pose_settle_ = 0.3;
+  double flow3_lift_settle_ = 0.5;
+  double flow3_push_angle_deg_ = 100.0;
+  double flow3_push_speed_ = 0.12;
+  double flow3_push_timeout_ = 8.0;
+  double flow3_push_servo_settle_ = 0.5;
+  double flow3_push_settle_ = 0.2;
+  double flow3_stall_window_ = 1.0;
+  double flow3_stall_min_progress_ = 0.01;
+  double flow3_handoff_distance_ = 0.45;
+  double flow3_handoff_speed_ = 0.15;
+  double flow3_handoff_settle_ = 0.2;
+  double flow3_timeout_ = 40.0;
+  double near_zone_suppress_margin_ = 0.8;
   bool armed_ = false;
   bool fatal_ = false;
   std::string last_idle_reason_;
