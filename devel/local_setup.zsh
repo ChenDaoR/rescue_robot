@@ -1,1 +1,0 @@
-/home/feng/ROS/rescue_robot/devel/.private/catkin_tools_prebuild/local_setup.zsh
