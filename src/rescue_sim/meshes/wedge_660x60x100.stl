@@ -1,0 +1,58 @@
+solid part
+  facet normal -1.0 0.0 0.0
+    outer loop
+      vertex -0.33 0 0
+      vertex -0.33 0.06 0.1
+      vertex -0.33 0.06 0
+    endloop
+  endfacet
+  facet normal 1.0 0.0 0.0
+    outer loop
+      vertex 0.33 0 0
+      vertex 0.33 0.06 0
+      vertex 0.33 0.06 0.1
+    endloop
+  endfacet
+  facet normal 0.0 0.0 -1.0
+    outer loop
+      vertex -0.33 0 0
+      vertex 0.33 0.06 0
+      vertex 0.33 0 0
+    endloop
+  endfacet
+  facet normal 0.0 0.0 -1.0
+    outer loop
+      vertex -0.33 0 0
+      vertex -0.33 0.06 0
+      vertex 0.33 0.06 0
+    endloop
+  endfacet
+  facet normal 0.0 1.0 0.0
+    outer loop
+      vertex -0.33 0.06 0
+      vertex 0.33 0.06 0.1
+      vertex 0.33 0.06 0
+    endloop
+  endfacet
+  facet normal 0.0 1.0 0.0
+    outer loop
+      vertex -0.33 0.06 0
+      vertex -0.33 0.06 0.1
+      vertex 0.33 0.06 0.1
+    endloop
+  endfacet
+  facet normal 0.0 -0.8574929257125441 0.5144957554275265
+    outer loop
+      vertex -0.33 0 0
+      vertex 0.33 0.06 0.1
+      vertex -0.33 0.06 0.1
+    endloop
+  endfacet
+  facet normal 0.0 -0.8574929257125441 0.5144957554275265
+    outer loop
+      vertex -0.33 0 0
+      vertex 0.33 0 0
+      vertex 0.33 0.06 0.1
+    endloop
+  endfacet
+endsolid part
