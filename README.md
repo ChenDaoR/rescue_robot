@@ -25,5 +25,18 @@ rescue_robot/
 source /opt/ros/noetic/setup.bash
 catkin build              # 构建工作空间
 source devel/setup.bash   # 进入工作空间环境
-roslaunch rescue_sim rescue_world.launch   # 打开赛场仿真世界（Gazebo）
+
+roslaunch rescue_sim demo.launch            # 完整仿真 + rqt 裁判面板
+roslaunch rescue_sim arena.launch gui:=false  # 无头完整仿真
+roslaunch rescue_sim rescue_world.launch    # 仅静态赛场世界
+```
+
+仿真裁判、环境动态控制与 rqt 面板的说明见
+[doc/rescue/referee_system_design.md](doc/rescue/referee_system_design.md) 与
+[doc/rescue/referee_operator_guide.md](doc/rescue/referee_operator_guide.md)。
+
+单元测试（不需要 Gazebo）：
+
+```bash
+python3 -m unittest discover -s src/rescue_sim/test -v
 ```

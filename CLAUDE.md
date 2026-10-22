@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-工训赛智能救援机器人项目 — ROS Noetic 工作空间，使用 catkin tools 管理。`src/` 目前尚无功能包，架构将随开发逐步形成。
+工训赛智能救援机器人项目 — ROS Noetic 工作空间，使用 catkin tools 管理。`src/rescue_sim` 同时包含仿真资源（world/SDF/URDF/mesh）与逻辑（裁判、环境动态控制、rqt 面板）。
 
 ## 项目约定
 
@@ -24,5 +24,11 @@ catkin list                          # 列出工作空间中的包
 catkin test <pkg>                    # 运行某包的测试
 catkin catkin_test_results           # 查看测试结果
 
-roslaunch rescue_sim rescue_world.launch   # 打开赛场仿真世界（Gazebo）
+roslaunch rescue_sim demo.launch               # 完整仿真 + rqt 裁判面板
+roslaunch rescue_sim arena.launch [gui:=false] # 完整仿真（世界+目标+机器人+裁判）
+roslaunch rescue_sim rescue_world.launch       # 仅静态赛场世界
+roslaunch rescue_sim robot_motion.launch       # 仅运动学 demo（无目标/减速带）
+roslaunch rescue_sim rqt.launch                # 单独打开裁判面板
+
+python3 -m unittest discover -s src/rescue_sim/test -v   # 纯 Python 单元测试
 ```

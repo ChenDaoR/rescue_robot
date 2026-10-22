@@ -1,0 +1,4 @@
+<launch>
+  <node pkg="rqt_gui" type="rqt_gui" name="rqt_referee" output="screen"
+        args="--standalone rescue_sim.rqt_referee.RefereePlugin"/>
+</launch>

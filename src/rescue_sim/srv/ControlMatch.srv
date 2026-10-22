@@ -1,0 +1,5 @@
+string command           # start|stop|evaluate|reset_score
+string reason
+---
+bool success
+string message

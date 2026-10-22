@@ -1,0 +1,24 @@
+<launch>
+  <!-- 运动学仿真链路: 赛场世界 + 机器人生成 + 状态发布
+       用法: roslaunch rescue_sim robot_motion.launch [gui:=false] -->
+  <arg name="gui" default="true"/>
+  <arg name="paused" default="false"/>
+
+  <!-- 机器人描述 -->
+  <param name="robot_description" textfile="$(find rescue_sim)/urdf/rescue_bot.urdf"/>
+
+  <!-- 赛场世界 (Gazebo) -->
+  <include file="$(find rescue_sim)/launch/rescue_world.launch">
+    <arg name="gui" value="$(arg gui)"/>
+    <arg name="paused" value="$(arg paused)"/>
+  </include>
+
+  <!-- 生成机器人: 出发区1(西北角), 朝向场地中心(偏航 -45deg), 略微抬高防穿地 -->
+  <node name="spawn_rescue_bot" pkg="gazebo_ros" type="spawn_model"
+        args="-urdf -param robot_description -model rescue_bot
+              -x -1.30 -y 1.30 -z 0.01 -Y -0.7854"
+        output="screen"/>
+
+  <!-- 发布 base/轮子 TF (轮关节状态来自 diff_drive 插件) -->
+  <node name="robot_state_publisher" pkg="robot_state_publisher" type="robot_state_publisher"/>
+</launch>
