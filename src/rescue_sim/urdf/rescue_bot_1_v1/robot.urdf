@@ -1,0 +1,316 @@
+<?xml version='1.0' encoding='utf-8'?>
+<robot name="generated_robot">
+  <link name="base_link">
+    <inertial>
+      <origin xyz="0.011284148 0.0010555384 -0.021400002" rpy="0 0 0" />
+      <mass value="0.4024181" />
+      <inertia ixx="0.00065636517" iyy="0.00092782458" izz="0.0011193058" ixy="9.6024914e-06" ixz="1.1961292e-06" iyz="7.0638573e-06" />
+    </inertial>
+    <visual>
+      <origin xyz="0.032053738 -0.022178513 -0.035738033" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/part_001_370.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.032053738 -0.022178513 -0.035738033" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/part_002_part.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.032053738 -0.022178513 -0.035738033" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/part_003_part.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.032053738 -0.022178513 -0.035738033" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/part_004_MG370.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.032053738 -0.022178513 -0.035738033" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/part_005_4mm.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.032053738 -0.022178513 -0.035738033" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/part_007_part.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.032053738 -0.022178513 -0.035738033" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/part_008_part.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.032053738 -0.022178513 -0.035738033" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/part_009_part.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.032053738 -0.022178513 -0.035738033" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/part_010_part.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.032053738 -0.022178513 -0.035738033" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/part_011_MG370.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.032053738 -0.022178513 -0.035738033" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/part_012_MG370.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.032053738 -0.022178513 -0.035738033" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/part_013_4mm.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.032053738 -0.022178513 -0.035738033" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/part_014_4mm.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.032053738 -0.022178513 -0.035738033" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/part_017_part.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.032053738 -0.022178513 -0.035738033" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/part_018_S20F.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.032053738 -0.022178513 -0.035738033" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/part_019_part.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.032053738 -0.022178513 -0.035738033" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/part_021_part.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.032053738 -0.022178513 -0.035738033" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/part_022_part.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.032053738 -0.022178513 -0.035738033" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/part_023_part.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.032053738 -0.022178513 -0.035738033" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/part_024_part.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.032053738 -0.022178513 -0.035738033" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/part_025_part.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.032053738 -0.022178513 -0.035738033" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/part_026_3D_PCB1_2_2026-10-19.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.032053738 -0.022178513 -0.035738033" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/part_027_part.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.032053738 -0.022178513 -0.035738033" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/part_028_part.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.032053738 -0.022178513 -0.035738033" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/part_031_mid_360.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+  </link>
+  <link name="w1">
+    <inertial>
+      <origin xyz="3.0597358e-06 1.0166276e-06 -0.015639788" rpy="0 0 0" />
+      <mass value="0.095427425" />
+      <inertia ixx="3.5458895e-05" iyy="3.5441978e-05" izz="5.422675e-05" ixy="3.0330224e-09" ixz="1.8461683e-09" iyz="1.372902e-09" />
+    </inertial>
+    <visual>
+      <origin xyz="0.017784328 0.013838169 -0.077893676" rpy="-1.5707963 -0.52359878 0" />
+      <geometry>
+        <mesh filename="meshes/part_015_70mm.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <collision name="collision_1">
+      <origin xyz="-1.8878353e-08 2.2479486e-09 -0.015623963" rpy="-1.0700844e-05 -4.3091008e-08 -0.14080519" />
+      <geometry>
+        <cylinder radius="0.034954581" length="0.035326699" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="w2">
+    <inertial>
+      <origin xyz="3.0579855e-06 1.0175087e-06 -0.015638494" rpy="0 0 0" />
+      <mass value="0.095427425" />
+      <inertia ixx="3.5458945e-05" iyy="3.5442026e-05" izz="5.4226747e-05" ixy="3.0328843e-09" ixz="1.8417209e-09" iyz="1.3770572e-09" />
+    </inertial>
+    <visual>
+      <origin xyz="0.022178513 0.013838169 -0.14711005" rpy="0 1.5707963 1.5707963" />
+      <geometry>
+        <mesh filename="meshes/part_016_70mm.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <collision name="collision_1">
+      <origin xyz="-1.9833855e-08 2.3337403e-09 -0.015622664" rpy="1.0702871e-05 4.6044178e-08 3.00082" />
+      <geometry>
+        <cylinder radius="0.034954581" length="0.035326703" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="w3">
+    <inertial>
+      <origin xyz="-3.0622823e-06 -1.0171972e-06 -0.014060066" rpy="0 0 0" />
+      <mass value="0.095427423" />
+      <inertia ixx="3.5458918e-05" iyy="3.5442003e-05" izz="5.4226751e-05" ixy="3.0326578e-09" ixz="-1.8380271e-09" iyz="-1.3748791e-09" />
+    </inertial>
+    <visual>
+      <origin xyz="0.039962841 -0.013838169 -0.11472826" rpy="1.5707963 -0.52359878 0" />
+      <geometry>
+        <mesh filename="meshes/part_006_70mm.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <collision name="collision_1">
+      <origin xyz="1.7339468e-08 -2.1726009e-09 -0.014044237" rpy="-3.141582 6.6416021e-08 -0.14087033" />
+      <geometry>
+        <cylinder radius="0.034954581" length="0.035326708" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="c1">
+    <inertial>
+      <origin xyz="0.0015104756 3.3863663e-05 -0.018047859" rpy="0 0 0" />
+      <mass value="0.0061252528" />
+      <inertia ixx="1.4331239e-06" iyy="8.7597156e-07" izz="8.6899048e-07" ixy="-4.2393371e-09" ixz="8.7372042e-11" iyz="-3.5968014e-09" />
+    </inertial>
+    <visual>
+      <origin xyz="-0.021459657 0.097261831 -0.040171682" rpy="1.5707963 0 0" />
+      <geometry>
+        <mesh filename="meshes/part_029_part.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <collision name="collision_1">
+      <origin xyz="0.0013997859 -2.4432793e-05 -0.017943169" rpy="1.5707919 -1.5482136 1.5533474" />
+      <geometry>
+        <box size="0.036899916 0.036749542 0.014800006" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="c2">
+    <inertial>
+      <origin xyz="0.001510475 3.3858725e-05 -0.018504689" rpy="0 0 0" />
+      <mass value="0.0061252556" />
+      <inertia ixx="1.4331246e-06" iyy="8.7597183e-07" izz="8.6899108e-07" ixy="-4.2394204e-09" ixz="8.7409908e-11" iyz="-3.596856e-09" />
+    </inertial>
+    <visual>
+      <origin xyz="-0.051959657 0.055261831 -0.040178513" rpy="1.5707963 0 0" />
+      <geometry>
+        <mesh filename="meshes/part_030_part.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <collision name="collision_1">
+      <origin xyz="0.0013997858 -2.4434961e-05 -0.018400001" rpy="1.5708028 -1.5482136 1.5533365" />
+      <geometry>
+        <box size="0.036899914 0.036749546 0.014800012" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="t">
+    <inertial>
+      <origin xyz="0.049203199 -0.014648529 -0.023954593" rpy="0 0 0" />
+      <mass value="0.033228394" />
+      <inertia ixx="7.2135554e-05" iyy="8.3534601e-05" izz="2.582553e-05" ixy="8.5931562e-06" ixz="5.3267509e-06" iyz="-1.3530596e-06" />
+    </inertial>
+    <visual>
+      <origin xyz="-0.047089873 -0.0029381691 -0.053178513" rpy="1.5707963 0 0" />
+      <geometry>
+        <mesh filename="meshes/part_020_part.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <collision>
+      <origin xyz="-0.047089873 -0.0029381691 -0.053178513" rpy="1.5707963 0 0" />
+      <geometry>
+        <mesh filename="meshes/part_020_part.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="w1_joint" type="continuous">
+    <origin xyz="0.055598895 -0.098528578 -0.049576202" rpy="1.5707963 0 0.52359878" />
+    <parent link="base_link" />
+    <child link="w1" />
+    <axis xyz="0 0 1" />
+    <limit effort="10" velocity="5" />
+  </joint>
+  <joint name="w2_joint" type="continuous">
+    <origin xyz="-0.11505631 0 -0.049576202" rpy="1.5707963 0 -1.5707963" />
+    <parent link="base_link" />
+    <child link="w2" />
+    <axis xyz="0 0 1" />
+    <limit effort="10" velocity="5" />
+  </joint>
+  <joint name="w3_joint" type="continuous">
+    <origin xyz="0.054809032 0.097160495 -0.049576202" rpy="-1.5707963 -1.0497833e-10 -0.52359878" />
+    <parent link="base_link" />
+    <child link="w3" />
+    <axis xyz="0 0 1" />
+    <limit effort="10" velocity="5" />
+  </joint>
+  <joint name="c1_joint" type="revolute">
+    <origin xyz="0.053513394 0.01799317 0.061523798" rpy="-1.5707963 0 0" />
+    <parent link="base_link" />
+    <child link="c1" />
+    <axis xyz="0 0 1" />
+    <limit lower="-1.5707963" upper="1.5707963" effort="10" velocity="5" />
+  </joint>
+  <joint name="c2_joint" type="revolute">
+    <origin xyz="0.084013394 0.018 0.019523798" rpy="-1.5707963 0 0" />
+    <parent link="base_link" />
+    <child link="c2" />
+    <axis xyz="0 0 1" />
+    <limit lower="-1.5707963" upper="1.5707963" effort="10" velocity="5" />
+  </joint>
+  <joint name="t_joint" type="revolute">
+    <origin xyz="0.07914361 0.031 -0.038676202" rpy="-1.5707963 0 0" />
+    <parent link="base_link" />
+    <child link="t" />
+    <axis xyz="0 0 1" />
+    <limit lower="-0.78539816" upper="0.43633231" effort="10" velocity="5" />
+  </joint>
+</robot>

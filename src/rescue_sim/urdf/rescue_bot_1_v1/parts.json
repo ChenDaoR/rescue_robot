@@ -1,0 +1,1110 @@
+{
+  "job_id": "local_mvrhea0y_u8qp2l",
+  "source_file": "仿真装配_简化.STEP",
+  "coordinate_schema_version": 3,
+  "coordinate_frame": "z_up_x_forward",
+  "parts": [
+    {
+      "part_id": "part_001",
+      "name": "底盘——370版",
+      "mesh_file": "meshes/part_001_370.stl",
+      "bbox": {
+        "min": [
+          -130.76713178,
+          -87.8121338,
+          11.1618309
+        ],
+        "max": [
+          66.65965653,
+          132.16915893,
+          13.1618309
+        ]
+      },
+      "volume_estimate": 40932.23488026677,
+      "source_kind": "assembly_group",
+      "source_names": [
+        "solid_001"
+      ],
+      "source_part_count": 1,
+      "transform": {
+        "xyz": [
+          -33.340343465000004,
+          22.17851258,
+          11.161830885000033
+        ],
+        "rpy": [
+          0,
+          0,
+          0
+        ]
+      },
+      "geometry_hint_file": "geometry/part_001.json"
+    },
+    {
+      "part_id": "part_002",
+      "name": "电机支架转接件",
+      "mesh_file": "meshes/part_002_part.stl",
+      "bbox": {
+        "min": [
+          -16.16085243,
+          71.93426514,
+          13.1618309
+        ],
+        "max": [
+          21.48016359,
+          97.13041688,
+          19.16183091
+        ]
+      },
+      "volume_estimate": 1274.6806379303353,
+      "source_kind": "assembly_group",
+      "source_names": [
+        "solid_002"
+      ],
+      "source_part_count": 1,
+      "transform": {
+        "xyz": [
+          -33.340343465000004,
+          22.17851258,
+          11.161830885000033
+        ],
+        "rpy": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "part_id": "part_003",
+      "name": "电机支架",
+      "mesh_file": "meshes/part_003_part.stl",
+      "bbox": {
+        "min": [
+          -13.16085243,
+          77.13041688,
+          -28.83816909
+        ],
+        "max": [
+          22.48016359,
+          98.86246492,
+          19.16183091
+        ]
+      },
+      "volume_estimate": 3081.7856296020927,
+      "source_kind": "assembly_group",
+      "source_names": [
+        "solid_003"
+      ],
+      "source_part_count": 1,
+      "transform": {
+        "xyz": [
+          -33.340343465000004,
+          22.17851258,
+          11.161830885000033
+        ],
+        "rpy": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "part_id": "part_004",
+      "name": "MG370电机",
+      "mesh_file": "meshes/part_004_MG370.stl",
+      "bbox": {
+        "min": [
+          -39.30558299,
+          33.21438123,
+          -26.1320839
+        ],
+        "max": [
+          14.8064995,
+          100.23500826,
+          -0.20769023
+        ]
+      },
+      "volume_estimate": 25364.362254790896,
+      "source_kind": "assembly_group",
+      "source_names": [
+        "solid_004"
+      ],
+      "source_part_count": 1,
+      "transform": {
+        "xyz": [
+          -33.340343465000004,
+          22.17851258,
+          11.161830885000033
+        ],
+        "rpy": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "part_id": "part_005",
+      "name": "4mm抱紧式六角联轴器",
+      "mesh_file": "meshes/part_005_4mm.stl",
+      "bbox": {
+        "min": [
+          -3.42650794,
+          83.90524293,
+          -23.7526169
+        ],
+        "max": [
+          19.91121293,
+          107.48291015,
+          -3.92372035
+        ]
+      },
+      "volume_estimate": 4234.671813293512,
+      "source_kind": "assembly_group",
+      "source_names": [
+        "solid_005"
+      ],
+      "source_part_count": 1,
+      "transform": {
+        "xyz": [
+          -33.340343465000004,
+          22.17851258,
+          11.161830885000033
+        ],
+        "rpy": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "part_id": "part_006",
+      "name": "70mm塑料全向轮",
+      "mesh_file": "meshes/part_006_70mm.stl",
+      "bbox": {
+        "min": [
+          -19.79257106,
+          78.41101456,
+          -48.74318313
+        ],
+        "max": [
+          51.25874711,
+          135.94168091,
+          21.066844
+        ]
+      },
+      "volume_estimate": 79522.85268701027,
+      "source_kind": "assembly_group",
+      "source_names": [
+        "solid_006"
+      ],
+      "source_part_count": 1,
+      "transform": {
+        "xyz": [
+          -33.340343465000004,
+          22.17851258,
+          11.161830885000033
+        ],
+        "rpy": [
+          0,
+          0,
+          0
+        ]
+      },
+      "geometry_hint_file": "geometry/part_006.json"
+    },
+    {
+      "part_id": "part_007",
+      "name": "电机支架转接件",
+      "mesh_file": "meshes/part_007_part.stl",
+      "bbox": {
+        "min": [
+          -16.16085243,
+          -52.77339172,
+          13.1618309
+        ],
+        "max": [
+          21.48016359,
+          -27.57723999,
+          19.16183091
+        ]
+      },
+      "volume_estimate": 1274.6806626456662,
+      "source_kind": "assembly_group",
+      "source_names": [
+        "solid_007"
+      ],
+      "source_part_count": 1,
+      "transform": {
+        "xyz": [
+          -33.340343465000004,
+          22.17851258,
+          11.161830885000033
+        ],
+        "rpy": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "part_id": "part_008",
+      "name": "电机支架转接件",
+      "mesh_file": "meshes/part_008_part.stl",
+      "bbox": {
+        "min": [
+          -108.34034347,
+          2.17851258,
+          13.1618309
+        ],
+        "max": [
+          -102.34034347,
+          42.17851258,
+          19.16183091
+        ]
+      },
+      "volume_estimate": 1274.6807359281802,
+      "source_kind": "assembly_group",
+      "source_names": [
+        "solid_008"
+      ],
+      "source_part_count": 1,
+      "transform": {
+        "xyz": [
+          -33.340343465000004,
+          22.17851258,
+          11.161830885000033
+        ],
+        "rpy": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "part_id": "part_009",
+      "name": "电机支架",
+      "mesh_file": "meshes/part_009_part.stl",
+      "bbox": {
+        "min": [
+          -13.16085243,
+          -54.50543975,
+          -28.83816909
+        ],
+        "max": [
+          22.48016359,
+          -32.77339172,
+          19.16183091
+        ]
+      },
+      "volume_estimate": 3081.785610001964,
+      "source_kind": "assembly_group",
+      "source_names": [
+        "solid_009"
+      ],
+      "source_part_count": 1,
+      "transform": {
+        "xyz": [
+          -33.340343465000004,
+          22.17851258,
+          11.161830885000033
+        ],
+        "rpy": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "part_id": "part_010",
+      "name": "电机支架",
+      "mesh_file": "meshes/part_010_part.stl",
+      "bbox": {
+        "min": [
+          -110.34034347,
+          2.17851258,
+          -28.83816909
+        ],
+        "max": [
+          -108.34034347,
+          42.17851258,
+          19.16183091
+        ]
+      },
+      "volume_estimate": 3081.786482186313,
+      "source_kind": "assembly_group",
+      "source_names": [
+        "solid_010"
+      ],
+      "source_part_count": 1,
+      "transform": {
+        "xyz": [
+          -33.340343465000004,
+          22.17851258,
+          11.161830885000033
+        ],
+        "rpy": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "part_id": "part_011",
+      "name": "MG370电机",
+      "mesh_file": "meshes/part_011_MG370.stl",
+      "bbox": {
+        "min": [
+          -32.17253315,
+          -55.88919067,
+          -26.1320839
+        ],
+        "max": [
+          14.8064995,
+          15.95192815,
+          -0.20769023
+        ]
+      },
+      "volume_estimate": 25364.362220553903,
+      "source_kind": "assembly_group",
+      "source_names": [
+        "solid_011"
+      ],
+      "source_part_count": 1,
+      "transform": {
+        "xyz": [
+          -33.340343465000004,
+          22.17851258,
+          11.161830885000033
+        ],
+        "rpy": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "part_id": "part_012",
+      "name": "MG370电机",
+      "mesh_file": "meshes/part_012_MG370.stl",
+      "bbox": {
+        "min": [
+          -122.34034347,
+          5.61983109,
+          -26.1320839
+        ],
+        "max": [
+          -50.09034346,
+          34.47242928,
+          -0.20769023
+        ]
+      },
+      "volume_estimate": 25364.362338708946,
+      "source_kind": "assembly_group",
+      "source_names": [
+        "solid_012"
+      ],
+      "source_part_count": 1,
+      "transform": {
+        "xyz": [
+          -33.340343465000004,
+          22.17851258,
+          11.161830885000033
+        ],
+        "rpy": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "part_id": "part_013",
+      "name": "4mm抱紧式六角联轴器",
+      "mesh_file": "meshes/part_013_4mm.stl",
+      "bbox": {
+        "min": [
+          -3.42650794,
+          -63.12588501,
+          -23.7526169
+        ],
+        "max": [
+          19.91121293,
+          -39.54821776,
+          -3.92372035
+        ]
+      },
+      "volume_estimate": 4234.671784088716,
+      "source_kind": "assembly_group",
+      "source_names": [
+        "solid_013"
+      ],
+      "source_part_count": 1,
+      "transform": {
+        "xyz": [
+          -33.340343465000004,
+          22.17851258,
+          11.161830885000033
+        ],
+        "rpy": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "part_id": "part_014",
+      "name": "4mm抱紧式六角联轴器",
+      "mesh_file": "meshes/part_014_4mm.stl",
+      "bbox": {
+        "min": [
+          -127.84034347,
+          12.26406384,
+          -23.7526169
+        ],
+        "max": [
+          -110.34034347,
+          32.09296132,
+          -3.92372035
+        ]
+      },
+      "volume_estimate": 4234.671877490653,
+      "source_kind": "assembly_group",
+      "source_names": [
+        "solid_014"
+      ],
+      "source_part_count": 1,
+      "transform": {
+        "xyz": [
+          -33.340343465000004,
+          22.17851258,
+          11.161830885000033
+        ],
+        "rpy": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "part_id": "part_015",
+      "name": "70mm塑料全向轮",
+      "mesh_file": "meshes/part_015_70mm.stl",
+      "bbox": {
+        "min": [
+          -19.91697119,
+          -91.83670042,
+          -48.74318313
+        ],
+        "max": [
+          51.36201096,
+          -33.81674195,
+          21.066844
+        ]
+      },
+      "volume_estimate": 79522.85432309983,
+      "source_kind": "assembly_group",
+      "source_names": [
+        "solid_015"
+      ],
+      "source_part_count": 1,
+      "transform": {
+        "xyz": [
+          -33.340343465000004,
+          22.17851258,
+          11.161830885000033
+        ],
+        "rpy": [
+          0,
+          0,
+          0
+        ]
+      },
+      "geometry_hint_file": "geometry/part_015.json"
+    },
+    {
+      "part_id": "part_016",
+      "name": "70mm塑料全向轮",
+      "mesh_file": "meshes/part_016_70mm.stl",
+      "bbox": {
+        "min": [
+          -149.15050125,
+          -12.74858856,
+          -48.74318313
+        ],
+        "max": [
+          -113.82427596,
+          57.10559083,
+          21.066844
+        ]
+      },
+      "volume_estimate": 79522.85375802848,
+      "source_kind": "assembly_group",
+      "source_names": [
+        "solid_016"
+      ],
+      "source_part_count": 1,
+      "transform": {
+        "xyz": [
+          -33.340343465000004,
+          22.17851258,
+          11.161830885000033
+        ],
+        "rpy": [
+          0,
+          0,
+          0
+        ]
+      },
+      "geometry_hint_file": "geometry/part_016.json"
+    },
+    {
+      "part_id": "part_017",
+      "name": "多功能支架（舵机）",
+      "mesh_file": "meshes/part_017_part.stl",
+      "bbox": {
+        "min": [
+          8.18987275,
+          2.7585125,
+          -13.83816909
+        ],
+        "max": [
+          66.18987657,
+          39.2585125,
+          11.1618309
+        ]
+      },
+      "volume_estimate": 5496.458257784483,
+      "source_kind": "assembly_group",
+      "source_names": [
+        "solid_017"
+      ],
+      "source_part_count": 1,
+      "transform": {
+        "xyz": [
+          -33.340343465000004,
+          22.17851258,
+          11.161830885000033
+        ],
+        "rpy": [
+          0,
+          0,
+          0
+        ]
+      },
+      "geometry_hint_file": "geometry/part_017.json"
+    },
+    {
+      "part_id": "part_018",
+      "name": "舵机_S20F",
+      "mesh_file": "meshes/part_018_S20F.stl",
+      "bbox": {
+        "min": [
+          9.88987352,
+          7.2585125,
+          -12.93816949
+        ],
+        "max": [
+          64.28987505,
+          53.17851257,
+          7.061831
+        ]
+      },
+      "volume_estimate": 32884.4613079872,
+      "source_kind": "assembly_group",
+      "source_names": [
+        "solid_018"
+      ],
+      "source_part_count": 1,
+      "transform": {
+        "xyz": [
+          -33.340343465000004,
+          22.17851258,
+          11.161830885000033
+        ],
+        "rpy": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "part_id": "part_019",
+      "name": "舵盘",
+      "mesh_file": "meshes/part_019_part.stl",
+      "bbox": {
+        "min": [
+          37.11433793,
+          49.67851258,
+          -12.91370583
+        ],
+        "max": [
+          57.06541063,
+          54.17851257,
+          7.03736831
+        ]
+      },
+      "volume_estimate": 624.2522611497363,
+      "source_kind": "assembly_group",
+      "source_names": [
+        "solid_019"
+      ],
+      "source_part_count": 1,
+      "transform": {
+        "xyz": [
+          -33.340343465000004,
+          22.17851258,
+          11.161830885000033
+        ],
+        "rpy": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "part_id": "part_020",
+      "name": "物料套取装置（基础蓝本）",
+      "mesh_file": "meshes/part_020_part.stl",
+      "bbox": {
+        "min": [
+          36.11677933,
+          -40.82148742,
+          -13.91126062
+        ],
+        "max": [
+          148.89845658,
+          90.17851257,
+          49.15076446
+        ]
+      },
+      "volume_estimate": 27690.328295838783,
+      "source_kind": "assembly_group",
+      "source_names": [
+        "solid_020"
+      ],
+      "source_part_count": 1,
+      "transform": {
+        "xyz": [
+          -33.340343465000004,
+          22.17851258,
+          11.161830885000033
+        ],
+        "rpy": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "part_id": "part_021",
+      "name": "雷达下软垫",
+      "mesh_file": "meshes/part_021_part.stl",
+      "bbox": {
+        "min": [
+          -6.86948204,
+          14.7082491,
+          13.1618309
+        ],
+        "max": [
+          -0.41423415,
+          21.16349459,
+          21.16183091
+        ]
+      },
+      "volume_estimate": 183.68806483034587,
+      "source_kind": "assembly_group",
+      "source_names": [
+        "solid_021"
+      ],
+      "source_part_count": 1,
+      "transform": {
+        "xyz": [
+          -33.340343465000004,
+          22.17851258,
+          11.161830885000033
+        ],
+        "rpy": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "part_id": "part_022",
+      "name": "雷达下软垫",
+      "mesh_file": "meshes/part_022_part.stl",
+      "bbox": {
+        "min": [
+          -40.78449344,
+          48.67548753,
+          13.1618309
+        ],
+        "max": [
+          -34.38147472,
+          55.07850648,
+          21.16183091
+        ]
+      },
+      "volume_estimate": 183.6880232614448,
+      "source_kind": "assembly_group",
+      "source_names": [
+        "solid_022"
+      ],
+      "source_part_count": 1,
+      "transform": {
+        "xyz": [
+          -33.340343465000004,
+          22.17851258,
+          11.161830885000033
+        ],
+        "rpy": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "part_id": "part_023",
+      "name": "雷达下软垫",
+      "mesh_file": "meshes/part_023_part.stl",
+      "bbox": {
+        "min": [
+          -32.34589815,
+          -10.7681694,
+          13.1618309
+        ],
+        "max": [
+          -25.84950733,
+          -4.27177619,
+          21.16183091
+        ]
+      },
+      "volume_estimate": 183.6880910016715,
+      "source_kind": "assembly_group",
+      "source_names": [
+        "solid_023"
+      ],
+      "source_part_count": 1,
+      "transform": {
+        "xyz": [
+          -33.340343465000004,
+          22.17851258,
+          11.161830885000033
+        ],
+        "rpy": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "part_id": "part_024",
+      "name": "雷达下软垫",
+      "mesh_file": "meshes/part_024_part.stl",
+      "bbox": {
+        "min": [
+          -66.24158859,
+          23.21839476,
+          13.1618309
+        ],
+        "max": [
+          -59.83606909,
+          29.62391187,
+          21.16183091
+        ]
+      },
+      "volume_estimate": 183.68803920058775,
+      "source_kind": "assembly_group",
+      "source_names": [
+        "solid_024"
+      ],
+      "source_part_count": 1,
+      "transform": {
+        "xyz": [
+          -33.340343465000004,
+          22.17851258,
+          11.161830885000033
+        ],
+        "rpy": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "part_id": "part_025",
+      "name": "双层摄像头支架",
+      "mesh_file": "meshes/part_025_part.stl",
+      "bbox": {
+        "min": [
+          6.65965653,
+          -12.82148742,
+          13.1618309
+        ],
+        "max": [
+          66.65965653,
+          57.17851257,
+          71.1618309
+        ]
+      },
+      "volume_estimate": 25099.919570733913,
+      "source_kind": "assembly_group",
+      "source_names": [
+        "solid_025"
+      ],
+      "source_part_count": 1,
+      "transform": {
+        "xyz": [
+          -33.340343465000004,
+          22.17851258,
+          11.161830885000033
+        ],
+        "rpy": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "part_id": "part_026",
+      "name": "3D_PCB1_2_2026-10-19",
+      "mesh_file": "meshes/part_026_3D_PCB1_2_2026-10-19.stl",
+      "bbox": {
+        "min": [
+          -110.80628585,
+          35.00638963,
+          -0.42432595
+        ],
+        "max": [
+          -39.02837657,
+          110.44455719,
+          1.16183091
+        ]
+      },
+      "volume_estimate": 4639.559002445273,
+      "source_kind": "assembly_group",
+      "source_names": [
+        "solid_026"
+      ],
+      "source_part_count": 1,
+      "transform": {
+        "xyz": [
+          -33.340343465000004,
+          22.17851258,
+          11.161830885000033
+        ],
+        "rpy": [
+          0,
+          0,
+          0
+        ]
+      },
+      "geometry_hint_file": "geometry/part_026.json"
+    },
+    {
+      "part_id": "part_027",
+      "name": "摄像头支架",
+      "mesh_file": "meshes/part_027_part.stl",
+      "bbox": {
+        "min": [
+          39.40965653,
+          2.47851182,
+          29.16183091
+        ],
+        "max": [
+          64.50965501,
+          41.17851258,
+          58.31423949
+        ]
+      },
+      "volume_estimate": 916.3075913119446,
+      "source_kind": "assembly_group",
+      "source_names": [
+        "solid_027"
+      ],
+      "source_part_count": 1,
+      "transform": {
+        "xyz": [
+          -33.340343465000004,
+          22.17851258,
+          11.161830885000033
+        ],
+        "rpy": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "part_id": "part_028",
+      "name": "摄像头支架",
+      "mesh_file": "meshes/part_028_part.stl",
+      "bbox": {
+        "min": [
+          8.90965653,
+          2.8285122,
+          71.1618309
+        ],
+        "max": [
+          34.00965501,
+          41.52851296,
+          100.31423567
+        ]
+      },
+      "volume_estimate": 916.3078610960591,
+      "source_kind": "assembly_group",
+      "source_names": [
+        "solid_028"
+      ],
+      "source_part_count": 1,
+      "transform": {
+        "xyz": [
+          -33.340343465000004,
+          22.17851258,
+          11.161830885000033
+        ],
+        "rpy": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "part_id": "part_029",
+      "name": "摄像头本体",
+      "mesh_file": "meshes/part_029_part.stl",
+      "bbox": {
+        "min": [
+          15.14991761,
+          3.8285122,
+          79.16334915
+        ],
+        "max": [
+          30.3881836,
+          40.62851334,
+          115.1718254
+        ]
+      },
+      "volume_estimate": 5104.377306267637,
+      "source_kind": "assembly_group",
+      "source_names": [
+        "solid_029",
+        "solid_030",
+        "solid_031"
+      ],
+      "source_part_count": 3,
+      "transform": {
+        "xyz": [
+          -33.340343465000004,
+          22.17851258,
+          11.161830885000033
+        ],
+        "rpy": [
+          0,
+          0,
+          0
+        ]
+      },
+      "geometry_hint_file": "geometry/part_029.json"
+    },
+    {
+      "part_id": "part_030",
+      "name": "摄像头本体",
+      "mesh_file": "meshes/part_030_part.stl",
+      "bbox": {
+        "min": [
+          45.64991381,
+          3.37851334,
+          37.16334916
+        ],
+        "max": [
+          60.88817978,
+          40.17851258,
+          73.17182923
+        ]
+      },
+      "volume_estimate": 5104.379640623255,
+      "source_kind": "assembly_group",
+      "source_names": [
+        "solid_032",
+        "solid_033",
+        "solid_034"
+      ],
+      "source_part_count": 3,
+      "transform": {
+        "xyz": [
+          -33.340343465000004,
+          22.17851258,
+          11.161830885000033
+        ],
+        "rpy": [
+          0,
+          0,
+          0
+        ]
+      },
+      "geometry_hint_file": "geometry/part_030.json"
+    },
+    {
+      "part_id": "part_031",
+      "name": "mid 360",
+      "mesh_file": "meshes/part_031_mid_360.stl",
+      "bbox": {
+        "min": [
+          -79.30228423,
+          -23.78342819,
+          21.16183091
+        ],
+        "max": [
+          12.6215973,
+          68.14045335,
+          60.6618309
+        ]
+      },
+      "volume_estimate": 121237.66533275538,
+      "source_kind": "assembly_group",
+      "source_names": [
+        "solid_035"
+      ],
+      "source_part_count": 1,
+      "transform": {
+        "xyz": [
+          -33.340343465000004,
+          22.17851258,
+          11.161830885000033
+        ],
+        "rpy": [
+          0,
+          0,
+          0
+        ]
+      }
+    }
+  ],
+  "warnings": [
+    "CAD conversion completed locally in the browser; CAD file was not uploaded.",
+    "Imported using top-level subassemblies; generated 31 grouped CAD parts from 35 solids. STEP grouping matched 31 groups and 35 solids.",
+    "Applied import pre-rotation: X +90°."
+  ]
+}
