@@ -29,6 +29,7 @@ struct CameraConfig {
   std::string device;
   std::string io_method;
   std::string pixel_format;
+  std::string color_format;
   int width;
   int height;
   int framerate;
@@ -93,6 +94,14 @@ class CameraWorker {
       return false;
     }
 
+    const usb_cam::UsbCam::color_format color =
+        usb_cam::UsbCam::color_format_from_string(config_.color_format);
+    if (color == usb_cam::UsbCam::COLOR_FORMAT_UNKNOWN) {
+      ROS_ERROR("[%s] invalid color_format '%s' (yuv420p/yuv422p)",
+                config_.name.c_str(), config_.color_format.c_str());
+      return false;
+    }
+
     ROS_INFO("[%s] opening %s: %dx%d @ %d fps, pixel_format=%s, io_method=%s",
              config_.name.c_str(), config_.device.c_str(), config_.width,
              config_.height, config_.framerate, config_.pixel_format.c_str(),
@@ -102,8 +111,8 @@ class CameraWorker {
     // 延迟构造：设备检查通过后才创建 UsbCam，避免未启动实例在析构时
     // 调用 shutdown() 二次 close 并直接 exit()。
     camera_.reset(new usb_cam::UsbCam());
-    camera_->start(config_.device, io, format, config_.width, config_.height,
-                   config_.framerate);
+    camera_->start(config_.device, io, format, color, config_.width,
+                   config_.height, config_.framerate);
 
     // 负值表示保持驱动默认，不主动修改。
     if (config_.focus_auto >= 0) {
@@ -233,6 +242,8 @@ class DualUsbCamNode {
     pnh.param(prefix + "/io_method", config->io_method, std::string("mmap"));
     pnh.param(prefix + "/pixel_format", config->pixel_format,
               std::string("yuyv"));
+    pnh.param(prefix + "/color_format", config->color_format,
+              std::string("yuv422p"));
     pnh.param(prefix + "/width", config->width, 640);
     pnh.param(prefix + "/height", config->height, 480);
     pnh.param(prefix + "/framerate", config->framerate, 30);
