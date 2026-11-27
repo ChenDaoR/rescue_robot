@@ -1,0 +1,29 @@
+# camera_info_manager 标定文件示例（复制后填入实测值）。
+# 用法：roslaunch 时设置 camera1_info_url:=file://$(find rescue_control)/config/camera_calibration_example.yaml
+# 生成方式：rosrun camera_calibration cameracalibrator.py --size 8x6 --square 0.025 image:=/camera1/image_raw
+image_width: 640
+image_height: 480
+camera_name: camera1
+camera_matrix:
+  rows: 3
+  cols: 3
+  data: [600.0, 0.0, 320.0,
+         0.0, 600.0, 240.0,
+         0.0, 0.0, 1.0]
+distortion_model: plumb_bob
+distortion_coefficients:
+  rows: 1
+  cols: 5
+  data: [0.0, 0.0, 0.0, 0.0, 0.0]
+rectification_matrix:
+  rows: 3
+  cols: 3
+  data: [1.0, 0.0, 0.0,
+         0.0, 1.0, 0.0,
+         0.0, 0.0, 1.0]
+projection_matrix:
+  rows: 3
+  cols: 4
+  data: [600.0, 0.0, 320.0, 0.0,
+         0.0, 600.0, 240.0, 0.0,
+         0.0, 0.0, 1.0, 0.0]

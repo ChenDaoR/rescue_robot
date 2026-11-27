@@ -1,0 +1,75 @@
+<launch>
+  <!--
+    双 USB 相机。每路独立线程、独立 usb_cam::UsbCam 实例与独立 image_transport 发布器。
+    话题：
+      /$(arg camera1_name)/image_raw       sensor_msgs/Image
+      /$(arg camera1_name)/camera_info     sensor_msgs/CameraInfo
+      /$(arg camera2_name)/image_raw
+      /$(arg camera2_name)/camera_info
+
+    设备号可用 udev 固定符号链接（推荐），避免上电顺序导致 /dev/videoX 互换。
+    标定文件路径示例：file://$(find rescue_control)/config/camera1_calibration.yaml
+    也可使用 package://rescue_control/config/camera1_calibration.yaml
+  -->
+
+  <!-- ============ camera 1 ============ -->
+  <arg name="camera1_name"         default="camera1"/>
+  <arg name="camera1_device"       default="/dev/video0"/>
+  <arg name="camera1_width"        default="640"/>
+  <arg name="camera1_height"       default="480"/>
+  <arg name="camera1_framerate"    default="30"/>
+  <arg name="camera1_pixel_format" default="yuyv"/>   <!-- yuyv/uyvy/mjpeg/rgb24/grey -->
+  <arg name="camera1_io_method"    default="mmap"/>   <!-- read/mmap/userptr -->
+  <arg name="camera1_frame_id"     default="camera1_link"/>
+  <arg name="camera1_info_url"     default=""/>       <!-- 留空则不加载标定 -->
+  <arg name="camera1_topic"        default="image_raw"/>
+  <arg name="camera1_focus_auto"    default="-1"/>     <!-- -1=不改驱动默认，1=自动对焦，0=手动 -->
+  <arg name="camera1_exposure_auto" default="-1"/>     <!-- -1=不改驱动默认，1=自动曝光，3=手动 -->
+
+  <!-- ============ camera 2 ============ -->
+  <arg name="camera2_name"         default="camera2"/>
+  <arg name="camera2_device"       default="/dev/video2"/>
+  <arg name="camera2_width"        default="640"/>
+  <arg name="camera2_height"       default="480"/>
+  <arg name="camera2_framerate"    default="30"/>
+  <arg name="camera2_pixel_format" default="yuyv"/>
+  <arg name="camera2_io_method"    default="mmap"/>
+  <arg name="camera2_frame_id"     default="camera2_link"/>
+  <arg name="camera2_info_url"     default=""/>
+  <arg name="camera2_topic"        default="image_raw"/>
+  <arg name="camera2_focus_auto"    default="-1"/>
+  <arg name="camera2_exposure_auto" default="-1"/>
+
+  <arg name="respawn" default="false"/>
+
+  <node pkg="rescue_control" type="dual_usb_cam_node" name="dual_usb_cam"
+        output="screen" respawn="$(arg respawn)">
+    <!-- camera 1 -->
+    <param name="camera1/name"         value="$(arg camera1_name)"/>
+    <param name="camera1/device"       value="$(arg camera1_device)"/>
+    <param name="camera1/width"        value="$(arg camera1_width)"/>
+    <param name="camera1/height"       value="$(arg camera1_height)"/>
+    <param name="camera1/framerate"    value="$(arg camera1_framerate)"/>
+    <param name="camera1/pixel_format" value="$(arg camera1_pixel_format)"/>
+    <param name="camera1/io_method"    value="$(arg camera1_io_method)"/>
+    <param name="camera1/frame_id"     value="$(arg camera1_frame_id)"/>
+    <param name="camera1/camera_info_url" value="$(arg camera1_info_url)"/>
+    <param name="camera1/topic"        value="$(arg camera1_topic)"/>
+    <param name="camera1/focus_auto"   value="$(arg camera1_focus_auto)"/>
+    <param name="camera1/exposure_auto" value="$(arg camera1_exposure_auto)"/>
+
+    <!-- camera 2 -->
+    <param name="camera2/name"         value="$(arg camera2_name)"/>
+    <param name="camera2/device"       value="$(arg camera2_device)"/>
+    <param name="camera2/width"        value="$(arg camera2_width)"/>
+    <param name="camera2/height"       value="$(arg camera2_height)"/>
+    <param name="camera2/framerate"    value="$(arg camera2_framerate)"/>
+    <param name="camera2/pixel_format" value="$(arg camera2_pixel_format)"/>
+    <param name="camera2/io_method"    value="$(arg camera2_io_method)"/>
+    <param name="camera2/frame_id"     value="$(arg camera2_frame_id)"/>
+    <param name="camera2/camera_info_url" value="$(arg camera2_info_url)"/>
+    <param name="camera2/topic"        value="$(arg camera2_topic)"/>
+    <param name="camera2/focus_auto"   value="$(arg camera2_focus_auto)"/>
+    <param name="camera2/exposure_auto" value="$(arg camera2_exposure_auto)"/>
+  </node>
+</launch>
