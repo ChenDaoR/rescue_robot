@@ -58,28 +58,38 @@ target_link_libraries(dual_usb_cam_node
 )
 
 # YOLO11 RKNN 检测节点。推理代码取自 Rockchip RKNN 样例（Apache-2.0），
-# 只做三处改动：类别数 80->4、标签路径参数化、置信度/NMS 阈值参数化。
-add_executable(yolo11_detector
-  src/yolo11_node.cpp
-  src/yolo/yolo11.cc
-  src/yolo/postprocess.cc
-  src/yolo/image_utils.c
-  src/yolo/file_utils.c
-)
-target_compile_definitions(yolo11_detector PRIVATE DISABLE_LIBJPEG)
-target_link_libraries(yolo11_detector
-  ${catkin_LIBRARIES}
-  rknnrt
-  rga
-  dl
-  Threads::Threads
-)
-add_dependencies(yolo11_detector
-  ${${PROJECT_NAME}_EXPORTED_TARGETS}
-  ${catkin_EXPORTED_TARGETS}
-)
+# 只改了类别数、标签路径与阈值参数化，以及去掉每帧打印。
+# RKNN 运行时与 RGA 只有板端（aarch64）才有，主机上自动跳过该节点。
+find_library(RKNNRT_LIB rknnrt PATHS /usr/lib /usr/lib/aarch64-linux-gnu)
+find_library(RGA_LIB rga PATHS /usr/lib /usr/lib/aarch64-linux-gnu)
+if(RKNNRT_LIB AND RGA_LIB AND EXISTS "/usr/include/rga/im2d.h")
+  add_executable(yolo11_detector
+    src/yolo11_node.cpp
+    src/yolo/yolo11.cc
+    src/yolo/postprocess.cc
+    src/yolo/image_utils.c
+    src/yolo/file_utils.c
+  )
+  target_compile_definitions(yolo11_detector PRIVATE DISABLE_LIBJPEG)
+  target_link_libraries(yolo11_detector
+    ${catkin_LIBRARIES}
+    ${RKNNRT_LIB}
+    ${RGA_LIB}
+    dl
+    Threads::Threads
+  )
+  add_dependencies(yolo11_detector
+    ${${PROJECT_NAME}_EXPORTED_TARGETS}
+    ${catkin_EXPORTED_TARGETS}
+  )
+  install(TARGETS yolo11_detector
+    RUNTIME DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
+  )
+else()
+  message(STATUS "rknnrt/rga not found (host build): skipping yolo11_detector")
+endif()
 
-install(TARGETS dual_usb_cam_node yolo11_detector
+install(TARGETS dual_usb_cam_node
   RUNTIME DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
 )
 
