@@ -24,7 +24,7 @@
   <arg name="camera1_info_url"     default=""/>       <!-- 留空则不加载标定 -->
   <arg name="camera1_topic"        default="image_raw"/>
   <arg name="camera1_focus_auto"    default="-1"/>     <!-- -1=不改驱动默认，1=自动对焦，0=手动 -->
-  <arg name="camera1_exposure_auto" default="-1"/>     <!-- -1=不改驱动默认；取值以 v4l2-ctl --list-ctrls-menus 为准（UVC 常见 1=手动，3=自动） -->
+  <arg name="camera1_exposure_auto" default="-1"/>     <!-- -1=不改驱动默认；取值以 v4l2-ctl 的 ctrls 菜单为准（UVC 常见 1=手动，3=自动） -->
 
   <!-- ============ camera 2 ============ -->
   <arg name="camera2_name"         default="camera2"/>
@@ -38,7 +38,7 @@
   <arg name="camera2_info_url"     default=""/>
   <arg name="camera2_topic"        default="image_raw"/>
   <arg name="camera2_focus_auto"    default="-1"/>     <!-- -1=不改驱动默认，1=自动对焦，0=手动 -->
-  <arg name="camera2_exposure_auto" default="-1"/>     <!-- -1=不改驱动默认；取值以 v4l2-ctl --list-ctrls-menus 为准（UVC 常见 1=手动，3=自动） -->
+  <arg name="camera2_exposure_auto" default="-1"/>     <!-- -1=不改驱动默认；取值以 v4l2-ctl 的 ctrls 菜单为准（UVC 常见 1=手动，3=自动） -->
 
   <arg name="respawn" default="false"/>
 
