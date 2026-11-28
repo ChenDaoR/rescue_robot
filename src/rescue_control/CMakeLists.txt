@@ -87,6 +87,8 @@ target_link_libraries(dual_usb_cam_node
 find_library(RKNNRT_LIB rknnrt PATHS /usr/lib /usr/lib/aarch64-linux-gnu)
 find_library(RGA_LIB rga PATHS /usr/lib /usr/lib/aarch64-linux-gnu)
 if(RKNNRT_LIB AND RGA_LIB AND EXISTS "/usr/include/rga/im2d.h")
+  # 只用 OpenCV 画 debug 带框图，不用 cv_bridge（板端导入异常）
+  find_package(OpenCV REQUIRED COMPONENTS core imgproc)
   add_executable(yolo11_detector
     src/yolo11_node.cpp
     src/yolo/yolo11.cc
@@ -95,10 +97,12 @@ if(RKNNRT_LIB AND RGA_LIB AND EXISTS "/usr/include/rga/im2d.h")
     src/yolo/file_utils.c
   )
   target_compile_definitions(yolo11_detector PRIVATE DISABLE_LIBJPEG)
+  target_include_directories(yolo11_detector PRIVATE ${OpenCV_INCLUDE_DIRS})
   target_link_libraries(yolo11_detector
     ${catkin_LIBRARIES}
     ${RKNNRT_LIB}
     ${RGA_LIB}
+    ${OpenCV_LIBS}
     dl
     Threads::Threads
   )
@@ -121,6 +125,8 @@ install(DIRECTORY launch config
   DESTINATION ${CATKIN_PACKAGE_SHARE_DESTINATION}
 )
 
-catkin_install_python(PROGRAMS scripts/virtual_mcu.py
+catkin_install_python(PROGRAMS
+  scripts/virtual_mcu.py
+  scripts/decision_sim.py
   DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
 )

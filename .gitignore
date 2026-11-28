@@ -16,3 +16,7 @@ __pycache__/
 *~
 .DS_Store
 *:Zone.Identifier
+
+# 参考资料与模型二进制不入库（如 doc/yolo 下的 SDK 手册、.rknn 模型）
+*.pdf
+*.rknn
