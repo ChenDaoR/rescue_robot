@@ -54,7 +54,7 @@ launch 可配置项（`camera1_*` / `camera2_*` 各一套）：
 | `device` | 设备节点 | `/dev/video0`、`/dev/video2` |
 | `name` | 相机名，决定话题前缀与 camera_info 名 | `camera1`、`camera2` |
 | `width` / `height` | 分辨率 | 1280×720 |
-| `framerate` | 请求帧率 | 30 |
+| `framerate` | 请求帧率 | 60 |
 | `pixel_format` | `yuyv` / `uyvy` / `mjpeg` / `rgb24` / `grey` | `mjpeg` |
 | `io_method` | `mmap` / `read` / `userptr` | `mmap` |
 | `frame_id` | 图像 TF 帧名 | `camera1_link`、`camera2_link` |

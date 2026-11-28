@@ -17,7 +17,7 @@
   <arg name="camera1_device"       default="/dev/video0"/>
   <arg name="camera1_width"        default="1280"/>
   <arg name="camera1_height"       default="720"/>
-  <arg name="camera1_framerate"    default="30"/>
+  <arg name="camera1_framerate"    default="60"/>
   <arg name="camera1_pixel_format" default="mjpeg"/>   <!-- yuyv/uyvy/mjpeg/rgb24/grey -->
   <arg name="camera1_io_method"    default="mmap"/>   <!-- read/mmap/userptr -->
   <arg name="camera1_frame_id"     default="camera1_link"/>
@@ -31,7 +31,7 @@
   <arg name="camera2_device"       default="/dev/video2"/>
   <arg name="camera2_width"        default="1280"/>
   <arg name="camera2_height"       default="720"/>
-  <arg name="camera2_framerate"    default="30"/>
+  <arg name="camera2_framerate"    default="60"/>
   <arg name="camera2_pixel_format" default="mjpeg"/>
   <arg name="camera2_io_method"    default="mmap"/>
   <arg name="camera2_frame_id"     default="camera2_link"/>
