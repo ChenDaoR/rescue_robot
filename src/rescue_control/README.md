@@ -53,9 +53,9 @@ launch 可配置项（`camera1_*` / `camera2_*` 各一套）：
 |---|---|---|
 | `device` | 设备节点 | `/dev/video0`、`/dev/video2` |
 | `name` | 相机名，决定话题前缀与 camera_info 名 | `camera1`、`camera2` |
-| `width` / `height` | 分辨率 | 640×480 |
+| `width` / `height` | 分辨率 | 1280×720 |
 | `framerate` | 请求帧率 | 30 |
-| `pixel_format` | `yuyv` / `uyvy` / `mjpeg` / `rgb24` / `grey` | `yuyv` |
+| `pixel_format` | `yuyv` / `uyvy` / `mjpeg` / `rgb24` / `grey` | `mjpeg` |
 | `io_method` | `mmap` / `read` / `userptr` | `mmap` |
 | `frame_id` | 图像 TF 帧名 | `camera1_link`、`camera2_link` |
 | `camera_info_url` | 标定文件 URL；留空表示不加载 | 空 |
@@ -102,8 +102,9 @@ v4l2-ctl -d /dev/video0 --get-fmt-video
   也可用 `rostopic echo -n1 /camera1/image_raw/encoding` 复核。
 - metadata 节点上 `--list-formats-ext` 没有输出，可据此确认该填哪个设备节点。
 - 曝光/增益等 V4L2 设置是驱动层状态：节点重启通常保留，拔插相机或断电后回默认，需要固定时写进启动脚本。
-- 端侧实测：`mjpeg` 帧率不提升且刷 FFmpeg `swscaler` 警告，推荐 `yuyv` + 640×480；
-  两路同控制器时按 `宽×高×2×帧率` 估算带宽（640×480 YUYV 单路约 10 MB/s）。
+- 当前部署取 **1280×720 + `mjpeg`**：720p YUYV 单路约 30 MB/s，两路超出 USB 2.0 单控制器能力，只能走 mjpeg。
+  `mjpeg` 在 `usb_cam` 0.3.7 下走 FFmpeg 解码，每帧刷 `No accelerated colorspace conversion` 类警告，属已知现象，不影响出图；
+  带宽按 `宽×高×2×帧率` 估算 YUYV 侧（640×480 单路约 10 MB/s），mjpeg 压缩后实际占用的等时带宽远低于该值。
 
 完整查询与配置流程（含带宽核算、参数试探记录表）见
 [`doc/rescue/manual_test_guide.md`](../../doc/rescue/manual_test_guide.md) 阶段 B。
@@ -129,7 +130,7 @@ rosrun camera_calibration cameracalibrator.py --size 8x6 --square 0.025 \
 ### 注意事项
 
 - `/dev/videoX` 会随上电顺序变化，建议用 udev 规则按序列号生成固定符号链接（如 `/dev/camera_left`）。一个 UVC 相机通常暴露两个 video 节点（采集 + metadata），固定设备时只用采集节点。
-- 两台相机接在同一 USB 控制器上时，高分辨率会争抢带宽；必要时降低分辨率、改用 `mjpeg` 或分插不同控制器。端侧实测相机实际只有 ~16.5 fps，`pixel_format=yuyv` 比 `mjpeg` 干净（后者会刷 FFmpeg `swscaler` 警告）。
+- 两台相机接在同一 USB 控制器上时，高分辨率会争抢带宽。部署取 1280×720 + `mjpeg` 正是为了在 720p 下控制带宽；`mjpeg` 会刷 FFmpeg `swscaler` 警告，属已知现象。端侧实测相机出图约 16.5 fps，与像素格式无关。
 - `color_format` 是 `usb_cam` 0.3.7 新增的参数（`yuv420p`/`yuv422p`），节点默认取 `yuv422p` 且 launch 未暴露；如需改动用 `_camera1/color_format:=...` 传参。
 - `usb_cam` 在采集 `select` 超时（5 s，如相机掉线）时会直接调用 `exit()` 终止整个进程。需要自动恢复时可用 `respawn:=true`，或在外部用守护进程拉起。
 - 两路相机必须使用不同设备号；同名或同设备会拒绝启动。
@@ -145,6 +146,7 @@ rosrun camera_calibration cameracalibrator.py --size 8x6 --square 0.025 \
 |---|---|---|
 | `/<camera_name>/image_raw`（订阅） | `sensor_msgs/Image` | 仅支持 `rgb8` / `bgr8`，其他编码告警并跳过 |
 | `/<camera_name>/detections`（发布） | `rescue_control/Detection2DArray` | 每帧一条，`header` 与输入图像一致；无目标时为空数组 |
+| `/<camera_name>/debug_image`（发布） | `sensor_msgs/Image` | 画了框与原图同尺寸的 `rgb8` 图像，`publish_debug_image` 开启才发布 |
 
 参数（见 `launch/yolo11_detector.launch`）：
 
@@ -152,9 +154,27 @@ rosrun camera_calibration cameracalibrator.py --size 8x6 --square 0.025 \
 |---|---|---|
 | `model_path` | `.rknn` 模型路径（**必填**） | `/opt/models/best_rk3588_i8.rknn` |
 | `label_path` | 4 行类别标签（material/danger/core/casualty） | `config/rescue_labels.txt` |
-| `conf_threshold` | 置信度阈值 | `0.5` |
+| `conf_threshold` | 置信度阈值 | `0.8` |
 | `nms_threshold` | NMS IoU 阈值 | `0.45` |
-| `cameraN/enabled` / `name` / `image_topic` / `detection_topic` | 每路相机配置 | 见 launch |
+| `publish_debug_image` | 发布带框图 `/<camera_name>/debug_image` | `false` |
+| `cameraN/enabled` / `name` / `image_topic` / `detection_topic` / `debug_topic` | 每路相机配置 | 见 launch |
+
+带框图用 OpenCV（`core`+`imgproc`）绘制，**不用 `cv_bridge`**：直接拷 RGB 缓冲到 `cv::Mat`，画框后按 `rgb8` 发布。框颜色按类别固定（material 绿 / danger 红 / core 黄 / casualty 蓝），线宽和字号随图像宽度缩放，标注为 `类别 置信度`。
+
+> debug 图用 `image_transport` 发布，所以可以订阅 `/cameraN/debug_image/compressed` 省带宽——远程看图用这个，raw 一帧几 MB，卡。
+> 副作用：`image_transport` 会把每帧也推给 `compressedDepth` 插件，任何会枚举传输方式的查看器（如 `rqt_image_view`）一订阅 `/cameraN/debug_image/compressedDepth`，节点就会每帧刷一条
+> `Compressed Depth Image Transport - Compression requires single-channel 32bit-floating point or 16bit raw depth images (input format is: rgb8)`。
+> 这是该插件对非深度图的固有告警，**忽略即可**，不影响发布与推理。相机节点的 `/cameraN/image_raw` 同样如此。
+
+调试时打开：
+
+```bash
+roslaunch rescue_control yolo11_detector.launch publish_debug_image:=true
+```
+
+```bash
+rosrun image_view image_view image:=/camera1/debug_image _image_transport:=compressed
+```
 
 推理代码取自 Rockchip RKNN 样例（`doc/yolo/yolo11/cpp`，Apache-2.0），只改了：类别数 80→4、标签路径参数化、置信度/NMS 参数化、去掉每帧打印、letterbox 填充改用 CPU（板载 librga 的 `imfill` 不可用，原代码的失败回退也是 CPU 填充）。**预处理（letterbox 640×640、pad 114、RGB、不归一化）与后处理（DFL/NMS/坐标反算）保持原样。**
 
@@ -204,13 +224,16 @@ rostopic delay /camera1/detections
 
 | 参数 | 含义 | 默认 |
 |---|---|---|
-| `port` / `baudrate` | 串口设备与波特率 | `/dev/ttyACM0` / `921600` |
+| `port` / `baudrate` | 串口设备与波特率 | `/dev/ttyS0` / `921600` |
 | `cmd_vel_topic` 等 5 个 | 下行话题名，留空即不订阅该类指令 | 见上表 |
-| `vel_rate` | `cmd_vel` 重复发送频率 | `20.0` Hz |
-| `cmd_vel_timeout` | 多久没收到 `cmd_vel` 就补发零速 | `0.5` s |
+| `vel_rate` | `cmd_vel` 重复发送频率 | `50.0` Hz |
+| `cmd_vel_timeout` | 多久没收到 `cmd_vel` 就补发零速 | `0.2` s |
 | `ping_period` / `offline_timeout` | 判活周期 / 判离线阈值 | `0.2` s / `0.5` s |
-| `reconnect_interval` | 串口打不开或断开后的重试间隔 | `2.0` s |
+| `reconnect_interval` | 串口打不开或断开后的重试间隔 | `1.0` s |
 | `auto_field_ack` | 收到 `FIELD_STATUS` 自动回 `HOST_ACK` | `true` |
+
+板载串口是 `/dev/ttyS0`（不是 USB 转串口），运行用户需在 `dialout` 组才能打开；板卡上 `cat` 用户目前不在该组，
+用 `sudo -E rosrun ...` 启动即可（`-E` 保留 ROS 环境变量）。部署值按 50 Hz 重发、0.2 s 超时停车，比默认仿真调参更灵敏。
 
 **安全相关行为**（协议本身没有超时保护，都在节点这一侧兜）：
 
@@ -240,6 +263,23 @@ rosrun rescue_control serial_bridge_node _port:=/dev/pts/N
 
 步骤与判据见 [`doc/rescue/manual_test_guide.md`](../../doc/rescue/manual_test_guide.md) 阶段 G；编解码已按协议文档 §10 的 12 条用例逐字节校验，并验证了半帧、坏帧头、`SUM` 错、`LEN` 超限的重同步行为。
 
+**决策层模拟**：`scripts/decision_sim.py` 只用 `/decision/cmd_vel`、`/decision/cmd_vel_time`、`/decision/cmd_servo` 三条话题组合出一段完整行为，用来验证实车链路（约 19 s）：
+
+```bash
+rosrun rescue_control decision_sim.py
+```
+
+```bash
+# 只验链路和连续速度（轮子架空）
+rosrun rescue_control decision_sim.py --speed 0.15 --no-servo --no-timed
+```
+
+序列：直行 → 原地左转 → 斜向 → 横移 → 停发 1.2 s（验超时补零速）→ 两次 `cmd_vel_time`（验 `ACK`/`MOVE_DONE`）→ 两个舵机扫描 → 边走边转 + 中途动舵机 → 停车。
+
+脚本按桥的约定组织：`cmd_vel` 以 `--rate`（默认 20 Hz）持续发布；`cmd_vel_time` 发出后等 `MOVE_DONE` 再继续；组合动作里舵机分步与速度发布交错，避免自身阻塞触发超时停车。日志里 `>>>` 是本脚本发出的指令，`<<<` 是 `/vehicle/*` 回报，行首为相对启动的秒数。参数：`--speed`（基准速度，序列中各速度按它缩放）、`--rate`、`--servo-step`（默认 15°）、`--wait-online`、`--no-servo`、`--no-timed`。
+
+判据：`/vehicle/online` 全程为 `true`；`cmd_vel_time` 的 `ACK`/`MOVE_DONE` 的 `seq` 与下发一致、`result=0`；实车动作方向与序列标签一致（前进/左转/左前方/左横移）。
+
 ## 端侧手工测试
 
 完整步骤、判据与验收记录表见 [`doc/rescue/manual_test_guide.md`](../../doc/rescue/manual_test_guide.md)：
@@ -252,5 +292,6 @@ rosrun rescue_control serial_bridge_node _port:=/dev/pts/N
 | D | 实时检测 | 检测频率≈相机频率、`rostopic delay` 不增长 |
 | E | 稳定性 | 30 min RSS/温度稳定、掉线可自动恢复 |
 | F | 标定与外参 | `camera_info` 的 K 非零、`frame_id` 与 URDF 一致 |
+| G | 下位机串口链路 | 虚拟下位机载荷正确；实车 `vehicle online`、动作与指令一致 |
 
 > 相机能力查询（格式/分辨率/帧率/控制项）见上文"相机能力查询与参数配置"；本机需要 `v4l-utils`（`sudo apt install v4l-utils`）。

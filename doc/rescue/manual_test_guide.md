@@ -205,15 +205,15 @@ rostopic echo -n1 /video_test/detections
 
 ### A-5 阈值手感（可选）
 
-分别用 `conf_threshold:=0.3` / `0.5` / `0.7` 起三次，记录同一张图检出数量：
+分别用 `conf_threshold:=0.6` / `0.8` / `0.9` 起三次，记录同一张图检出数量：
 
 ```bash
-roslaunch rescue_control yolo11_detector.launch conf_threshold:=0.3 \
+roslaunch rescue_control yolo11_detector.launch conf_threshold:=0.8 \
   camera1_image_topic:=/video_test/image_raw \
   camera1_detection_topic:=/video_test/detections camera2_enabled:=false
 ```
 
-判断依据：0.25~0.3 容易出低分误检，0.5 为交付方建议起点。
+判断依据：0.8 是当前部署默认值；阈值降低会多出低分检出，升高开始漏检，按实测的检出/误检记录微调。
 
 > 阶段 A 不通过时不要接相机，先解决模型路径、标签文件或构建问题。
 
@@ -331,7 +331,7 @@ v4l2-ctl -d /dev/video0 --set-fmt-video=width=1280,height=720,pixelformat=MJPG -
 
 | 要配的 | 从哪查 | launch 参数 | 取值规则 |
 |---|---|---|---|
-| 采集分辨率 | `Size: Discrete WxH` | `cameraN_width` / `cameraN_height` | 只能是列出的离散值；优先 640×480 |
+| 采集分辨率 | `Size: Discrete WxH` | `cameraN_width` / `cameraN_height` | 只能是列出的离散值；部署取 1280×720 |
 | 采集像素格式 | `[n]: 'MJPG'` / `'YUYV'` | `cameraN_pixel_format` | `YUYV`→`yuyv`、`MJPG`→`mjpeg`、`UYVY`→`uyvy`、`RGB3`→`rgb24`、`GREY`→`grey` |
 | 帧率 | `Interval: Discrete ...` | `cameraN_framerate` | 填声明上限；实测常更低 |
 | IO 方式 | 无需查询 | `cameraN_io_method` | 默认 `mmap` |
@@ -342,13 +342,13 @@ v4l2-ctl -d /dev/video0 --set-fmt-video=width=1280,height=720,pixelformat=MJPG -
 
 要点：
 - `pixel_format` 是**驱动侧采集格式**；发布到 ROS 的编码由 `usb_cam` 内部转换决定（端侧为 `rgb8`）；
-- 不要改公共 launch 的默认值：实机差异用命令行参数覆盖，或按 `deployment_guide.md` §6 单独维护部署 launch；
-- 端侧实测结论：`mjpeg` 帧率不提升且每帧刷 FFmpeg `swscaler` 警告，推荐 `yuyv` + 640×480。
+- `launch/dual_usb_cam.launch` 的默认值即部署值（1280×720 + `mjpeg`）；试探其它组合时用命令行参数覆盖，不要改默认值；
+- 端侧实测结论：720p YUYV 两路超出 USB 2.0 带宽，部署取 `mjpeg`；`mjpeg` 每帧刷 FFmpeg `swscaler` 警告属已知现象，帧率与格式无关（约 16.5 fps）。
 
-示例（单相机，640×480 YUYV）：
+示例（单相机，部署配置）：
 
 ```bash
-roslaunch rescue_control dual_usb_cam.launch camera1_device:=/dev/video0 camera1_width:=640 camera1_height:=480 camera1_pixel_format:=yuyv camera1_framerate:=30 respawn:=true 2>&1 | tee ~/ros_test_logs/B_single_cam.log
+roslaunch rescue_control dual_usb_cam.launch camera1_device:=/dev/video0 respawn:=true 2>&1 | tee ~/ros_test_logs/B_single_cam.log
 ```
 
 只有一路相机时，`camera2`（默认 `/dev/video2`）会打开失败。
@@ -457,8 +457,8 @@ v4l2-ctl -d /dev/video0 --get-ctrl=exposure_auto,exposure_absolute
 | 1280×720 YUYV @16.6 fps | ≈ 30.6 MB/s（约 245 Mbps） | 超出单控制器能力 |
 
 USB 2.0 理论 480 Mbps，实际可用按 280~320 Mbps 估算，且等时传输要和其它设备共享。
-所以：**两路优先分插不同 USB 控制器**；同一控制器下 640×480 YUYV 可试，出现 `select timeout`
-就按"改 MJPG → 降分辨率 → 降帧率 → 分控制器"的顺序缓解。MJPG 由相机端压缩、带宽低，但端侧实测帧率不提升。
+所以：**两路取 1280×720 MJPG**——720p YUYV 单路已接近 30 MB/s，两路放不进单控制器。MJPG 由相机端压缩、带宽低，
+解压带来的 `swscaler` 警告不影响出图。同一控制器出现 `select timeout` 时，按"降分辨率 → 降帧率 → 分控制器"的顺序缓解。
 
 ### B-7 参数试探记录
 
@@ -570,7 +570,7 @@ rostopic echo -n1 /camera1/detections
 
 判据：
 - `header.stamp` 与对应图像帧一致（逐帧透传）；
-- `image_width/height` = 640/480；
+- `image_width/height` = 1280/720（与相机设置一致）；
 - 有目标时 `detections` 非空，类别在四类内；无目标时为空数组（**空数组也是正常发布**）。
 
 ```bash
@@ -580,13 +580,23 @@ rostopic delay /camera1/detections
 判据：延迟稳定在几十毫秒量级，不随时间增长（订阅队列为 1，处理不过来只会丢帧，不会积压）。
 若延迟持续上涨，说明有下游阻塞或队列被改大。
 
+带框图（可选，排查误检/漏检时很有用）：
+
+```bash
+roslaunch rescue_control yolo11_detector.launch publish_debug_image:=true
+rosrun image_view image_view image:=/camera1/debug_image _image_transport:=compressed
+```
+
+判据：框与 `/cameraN/detections` 的坐标一一对应；标注的类别名与置信度与话题内容一致；高分辨率原图上框线和文字仍清晰（线宽/字号按图像宽度缩放）。
+用 `rqt_image_view` 时会刷 `Compressed Depth Image Transport - Compression requires ...`，是 `compressedDepth` 插件对非深度图的固有告警，忽略即可。
+
 ### D-4 场景测试
 
 对着各类目标与不要误检的背景分别停留 10 秒，记录：
 
 | 场景 | 期望 | 实测 |
 |---|---|---|
-| 单个 material | 1 框，score > 0.5 | |
+| 单个 material | 1 框，score ≥ 阈值（默认 0.8） | |
 | 单个 danger | 1 框 | |
 | 单个 core | 1 框 | |
 | 单个 casualty | 1 框 | |
@@ -594,15 +604,14 @@ rostopic delay /camera1/detections
 | 空场地 | 空数组 | |
 | 远距离/小目标 | 允许漏检，记录最近可检距离 | |
 
-> 当前节点**不发布带框图**，框位置只能通过 `rostopic echo` 的像素坐标核对。
-> 若后续需要目视验证，可另加 debug image（约 15 行），不在本次范围。
+> 需要目视核对框位置时，用 `publish_debug_image:=true` 发布 `/cameraN/debug_image`（用法与判据见 D-3）。
 
 ### D-5 阈值调参
 
 同一场景下改阈值对比：
 
 ```bash
-roslaunch rescue_control yolo11_detector.launch conf_threshold:=0.3 nms_threshold:=0.45
+roslaunch rescue_control yolo11_detector.launch conf_threshold:=0.8 nms_threshold:=0.45
 ```
 
 记录"检出/误检"的取舍，形成比赛用阈值建议。
@@ -732,21 +741,41 @@ rostopic pub -1 /decision/estop std_msgs/Bool '{data: true}'
 | 定时 300 ms | `00 00 14 00 00 00 2c 01` |
 | 急停 | `00`，随后收到 `EVENT(02 00)` 与 `ACK` |
 
-另外要看到：停发 `cmd_vel` 满 `cmd_vel_timeout`（默认 0.5 s）后补发一帧全零速度；节点 Ctrl-C 退出前也补发一帧零速。
+另外要看到：停发 `cmd_vel` 满 `cmd_vel_timeout`（部署默认 0.2 s）后补发一帧全零速度；节点 Ctrl-C 退出前也补发一帧零速。
 
 ### G-2 接 MCU：真实链路
 
 ```bash
-ls -l /dev/ttyUSB* /dev/ttyACM*                # 确认设备，按 deployment_guide.md §3.1 写 udev 规则
-roslaunch rescue_control serial_bridge.launch  # port 默认 /dev/ttyACM0，按实机改
+ls -l /dev/ttyS0                                        # 板载 UART，launch 默认 port
+sudo -E roslaunch rescue_control serial_bridge.launch   # cat 用户不在 dialout 组时用 sudo -E
 ```
+
+判活与上报：
 
 - `rostopic echo /vehicle/online` → `True`；`/vehicle/uptime` 持续递增。
 - 下位机长按 KEY1/KEY2 应推送 `FIELD_STATUS` → `/vehicle/field_status` 收到出生点与红蓝方，节点自动回 `HOST_ACK`，下位机停止重发。
-- 逐条下发 G-1 的指令，确认车体动作与预期一致（转向、距离、舵机角度、急停）。
 - 拔掉串口线 2 s 再插回：日志依次出现 `serial port disconnected` → `serial port opened` → `vehicle online`，无需重启节点。
 
-**注意**：`CMD_MOVE` / `CMD_VEL_TIME` 执行期间不要同时发 `cmd_vel`（节点会忽略，动作结束后恢复发送最新速度）；任何异常先发 `/decision/estop true`。
+**行为序列测试（推荐）**：`decision_sim.py` 模拟决策层，只用 `cmd_vel` / `cmd_vel_time` / `cmd_servo` 组合出完整动作（首次务必架空轮子）：
+
+```bash
+rosrun rescue_control decision_sim.py --speed 0.15 --no-servo --no-timed   # 先只验链路与连续速度
+rosrun rescue_control decision_sim.py --speed 0.2                          # 全量，约 19 s
+```
+
+| 序列 | 期望 |
+|---|---|
+| 直行 / 原地左转 / 斜向 / 横移 | 方向与标签一致（左转逆时针、横移向左） |
+| 停发 1.2 s | 0.2 s 后自动停车 |
+| 两次 `cmd_vel_time` | 到时自停；`ACK`、`MOVE_DONE` 的 `seq` 与下发一致且 `result=0` |
+| 两个舵机扫描 | 按 15° 分步扫动，每条回 `ACK result=0` |
+| 边走边转 + 中途动舵机 | 全程不停顿（停顿即说明组合发送卡住了速度通道） |
+
+日志里 `>>>` 是本脚本发出的指令，`<<<` 是 `/vehicle/*` 回报，行首为相对启动的秒数。
+
+也可以逐条手发 G-1 的 `rostopic` 指令，确认定点、急停等协议级指令。
+
+**注意**：`CMD_MOVE` / `CMD_VEL_TIME` 执行期间桥会忽略 `cmd_vel`（动作结束后恢复发送最新速度）；任何异常先发 `/decision/estop true`。
 
 ---
 
@@ -788,7 +817,7 @@ source /opt/ros/noetic/setup.bash && export ROS_MASTER_URI=http://10.137.15.112:
 | 插相机板卡重启 | USB 供电浪涌 | 换带供电 HUB，避免直连板载口 |
 | 时间戳为 0 | `use_sim_time=true` | `rosparam set /use_sim_time false` 后重启节点 |
 | 远端 `rqt_image_view` 无图 | 未设 `ROS_IP` 或选了 raw 传输 | 按 §9 设置，远端选 compressed |
-| `open /dev/ttyACM0 failed`、`vehicle offline` | 串口设备名错、用户不在 `dialout` 组、MCU 未上电 | 按 `deployment_guide.md` §3.1 固定设备名并加组 |
+| `open /dev/ttyS0 failed`、`vehicle offline` | 串口打不开（用户不在 `dialout` 组）、MCU 未上电 | 按 `deployment_guide.md` §3.1 处理权限；`sudo -E` 启动 |
 | `vehicle offline` 但串口能打开 | MCU 没回 `PONG`（波特率不匹配 / 固件未跑） | 核对 921600 8N1，用 `virtual_mcu.py` 对比确认节点侧正常 |
 | 车不动但 `cmd_vel` 已在发 | 下位机不在上位机档（CH5）、或收到 `ACK(3)` | 查 `/vehicle/state` 的 `source`，拨 CH5 |
 | 收到 `ACK(result=3)` | 当前模式拒绝（CH5 不在上位机档） | 不要盲目重发，先看控制源 |
@@ -804,7 +833,7 @@ source /opt/ros/noetic/setup.bash && export ROS_MASTER_URI=http://10.137.15.112:
 | 1 | 系统 aarch64 / 20.04 | §1.2 | ☐ | |
 | 2 | `usb_cam` 0.3.7 | §1.2 | ☐ | |
 | 3 | librknnrt / rga / 模型在位 | §1.2 | ☐ | |
-| 4 | `catkin build` 通过且两个可执行文件都在 | §1.3 | ☐ | |
+| 4 | `catkin build` 通过且三个可执行文件、两个脚本都在 | §1.3 | ☐ | |
 | 5 | 假图 → 检测输出正确（A） | §2 | ☐ | 检出数：____ |
 | 6 | 单路 ~16 Hz，encoding rgb8（B） | §3 | ☐ | 实测 Hz：____ |
 | 7 | 两路同时无 timeout（C） | §4 | ☐ | 实测 Hz：____/____ |
@@ -817,9 +846,10 @@ source /opt/ros/noetic/setup.bash && export ROS_MASTER_URI=http://10.137.15.112:
 | 14 | frame_id 与 URDF 一致（F） | §7 | ☐ | |
 | 15 | 冷启动自恢复（E-3） | §6 | ☐ | |
 | 16 | 虚拟下位机协议自检：六条指令载荷正确（G-1） | §8 | ☐ | |
-| 17 | `cmd_vel` 超时补零速、退出前补零速（G-1） | §8 | ☐ | |
+| 17 | `cmd_vel` 超时（0.2 s）补零速、退出前补零速（G-1） | §8 | ☐ | |
 | 18 | 接 MCU 后 `vehicle online`、`uptime` 递增（G-2） | §8 | ☐ | |
 | 19 | 实车动作与指令一致 + 拔插自动重连（G-2） | §8 | ☐ | |
+| 20 | `decision_sim.py` 全序列通过（含 `ACK`/`MOVE_DONE`、舵机、组合动作） | §8 | ☐ | |
 
 ---
 
