@@ -1,8 +1,9 @@
 # rescue_control
 
-智能救援机器人上位机控制逻辑包（ROS 1 / Noetic，C++）。当前包含双 USB 相机节点。
+智能救援机器人上位机控制逻辑包（ROS 1 / Noetic，C++）。当前包含双 USB 相机节点 `dual_usb_cam_node`、RKNN 检测节点 `yolo11_detector` 与上下位机串口桥 `serial_bridge_node`。
 
 > 部署到实机端侧上位机前的适配事项（设备命名、权限、标定、TF、`use_sim_time`、守护进程等）见 [`doc/rescue/deployment_guide.md`](../../doc/rescue/deployment_guide.md)。
+> 端侧手工测试流程（环境核验 → 无相机自检 → 单/双相机 → 实时检测 → 稳定性 → 标定）见 [`doc/rescue/manual_test_guide.md`](../../doc/rescue/manual_test_guide.md)。
 
 ## 双 USB 相机节点 `dual_usb_cam_node`
 
@@ -20,7 +21,7 @@
 ### 依赖
 
 ```bash
-sudo apt install ros-noetic-usb-cam
+sudo apt install ros-noetic-usb-cam v4l-utils
 ```
 
 `usb_cam` **0.3.7** 已包含运行所需依赖（`camera_info_manager`、`image_transport`、FFmpeg 库等）。注意 aliyun 的 ROS 镜像只到 0.3.6，需用 ustc 源；节点按 0.3.7 的 `UsbCam::start()` 签名编写，0.3.6 下无法编译。
@@ -60,7 +61,52 @@ launch 可配置项（`camera1_*` / `camera2_*` 各一套）：
 | `camera_info_url` | 标定文件 URL；留空表示不加载 | 空 |
 | `topic` | 图像基话题名 | `image_raw` |
 | `focus_auto` | `-1` 不改驱动，`1` 自动对焦，`0` 手动 | `-1` |
-| `exposure_auto` | `-1` 不改驱动，`1` 自动曝光，`3` 手动 | `-1` |
+| `exposure_auto` | `-1` 不改驱动；取值以 `v4l2-ctl --list-ctrls-menus` 为准（UVC 常见 `1`=手动、`3`=自动） | `-1` |
+
+### 相机能力查询与参数配置
+
+launch 里的分辨率/格式/帧率必须是驱动报告支持的值。填了不支持的值时，`usb_cam` 多数情况只打印警告，
+驱动按协商值出图，不会报错退出——先查、再配、最后核对实际生效值。
+
+```bash
+v4l2-ctl --list-devices
+```
+
+```bash
+v4l2-ctl -d /dev/video0 --list-formats-ext
+```
+
+```bash
+v4l2-ctl -d /dev/video0 --list-ctrls-menus
+```
+
+```bash
+v4l2-ctl -d /dev/video0 --get-fmt-video
+```
+
+依次用途：设备列表（一台 UVC 相机通常两个节点：采集 + metadata）；支持的像素格式/分辨率（`Discrete`）/声明帧率；
+曝光/亮度/对焦等控制项及其菜单索引；运行中实际协商到的格式（用来核对是否与 launch 一致）。
+
+查询结果与 launch 参数的对应：
+
+| 查询结果 | launch 参数 | 取值规则 |
+|---|---|---|
+| `Size: Discrete WxH` | `cameraN_width` / `cameraN_height` | 只能填列出的离散值 |
+| `[n]: 'MJPG'` / `'YUYV'` | `cameraN_pixel_format` | `YUYV`→`yuyv`、`MJPG`→`mjpeg`、`UYVY`→`uyvy`、`RGB3`→`rgb24`、`GREY`→`grey` |
+| `Interval: Discrete ...` | `cameraN_framerate` | 填声明上限；实测常更低（端侧约 16.6 fps） |
+| `exposure_auto` 菜单项 | `cameraN_exposure_auto` | `-1` 不改；否则填菜单索引（以输出为准） |
+| 是否存在 `focus_auto` 控件 | `cameraN_focus_auto` | 定焦相机没有该控件，保持 `-1` |
+| `brightness` / `gain` / `white_balance_*` | 无（launch 未暴露） | 用 `v4l2-ctl -c <ctrl>=<值>` 设置 |
+
+- `pixel_format` 是驱动侧采集格式；发布到 ROS 的编码由 `usb_cam` 转换决定（端侧为 `rgb8`）。
+  也可用 `rostopic echo -n1 /camera1/image_raw/encoding` 复核。
+- metadata 节点上 `--list-formats-ext` 没有输出，可据此确认该填哪个设备节点。
+- 曝光/增益等 V4L2 设置是驱动层状态：节点重启通常保留，拔插相机或断电后回默认，需要固定时写进启动脚本。
+- 端侧实测：`mjpeg` 帧率不提升且刷 FFmpeg `swscaler` 警告，推荐 `yuyv` + 640×480；
+  两路同控制器时按 `宽×高×2×帧率` 估算带宽（640×480 YUYV 单路约 10 MB/s）。
+
+完整查询与配置流程（含带宽核算、参数试探记录表）见
+[`doc/rescue/manual_test_guide.md`](../../doc/rescue/manual_test_guide.md) 阶段 B。
 
 ### 验证
 
@@ -116,5 +162,95 @@ rosrun camera_calibration cameracalibrator.py --size 8x6 --square 0.025 \
 
 ```bash
 roslaunch rescue_control yolo11_detector.launch
-rostopic echo /camera1/detections
 ```
+
+```bash
+rostopic echo -n1 /camera1/detections
+```
+
+```bash
+rostopic delay /camera1/detections
+```
+
+## 上下位机串口桥 `serial_bridge_node`
+
+按下位机规定的协议（[`doc/commu/上位机协议.md`](../../doc/commu/上位机协议.md)）把决策话题编成串口帧发出去，并把回帧解析成 ROS 话题。协议实现见 `include/rescue_control/host_protocol.h`（帧格式、校验和、流式重同步解析），节点只做"话题 ↔ 帧"的映射。
+
+**下行**（决策层发布，节点订阅）：
+
+| 话题 | 类型 | 对应帧 |
+|---|---|---|
+| `/decision/cmd_vel` | `geometry_msgs/Twist` | `CMD_VEL`（0x01）持续速度 |
+| `/decision/cmd_vel_time` | `rescue_control/TimedVelCommand` | `CMD_VEL_TIME`（0x02）定时速度 |
+| `/decision/cmd_move` | `rescue_control/MoveCommand` | `CMD_MOVE`（0x03）开环定点 |
+| `/decision/cmd_servo` | `rescue_control/ServoCommand` | `CMD_SERVO`（0x04）舵机 |
+| `/decision/estop` | `std_msgs/Bool` | `ESTOP`（0xFF）急停，`true` 才发 |
+
+**上行**（节点发布）：
+
+| 话题 | 类型 | 对应帧 | 备注 |
+|---|---|---|---|
+| `/vehicle/ack` | `rescue_control/CmdAck` | `ACK`（0x00） | `result`：0 成功 / 1 帧错 / 2 不支持 / 3 模式拒绝 |
+| `/vehicle/move_done` | `rescue_control/MoveDone` | `MOVE_DONE`（0x08） | 只有 0x02 / 0x03 会有 |
+| `/vehicle/field_status` | `rescue_control/FieldStatus` | `FIELD_STATUS`（0x01） | 出生点与红蓝方，latched |
+| `/vehicle/state` | `rescue_control/VehicleState` | `STATE`（0x02） | 控制源 0 遥控 / 1 上位机 / 2 强制停车 |
+| `/vehicle/event` | `rescue_control/VehicleEvent` | `EVENT`（0x06） | 目前只有 `code=2`（急停已生效） |
+| `/vehicle/uptime` | `std_msgs/UInt32` | `PONG`（0x0F） | 下位机开机毫秒数，变小说明重启过 |
+| `/vehicle/online` | `std_msgs/Bool` | — | `PING`/`PONG` 判活结果，latched |
+
+**坐标与单位**：话题侧统一用 ROS `base_link` 约定（`+x` 向前、`+y` 向左、右手的 `+z` 向上），单位 m/s、rad/s、cm；节点内部换算成下位机的车体系（`+x` 向右、`+y` 向前）与 cm/s、mrad/s。也就是说 `twist.linear.x=0.2` 是前进 20 cm/s，`MoveCommand{x_cm:20}` 是向前 20 cm。
+
+参数（见 `launch/serial_bridge.launch`）：
+
+| 参数 | 含义 | 默认 |
+|---|---|---|
+| `port` / `baudrate` | 串口设备与波特率 | `/dev/ttyACM0` / `921600` |
+| `cmd_vel_topic` 等 5 个 | 下行话题名，留空即不订阅该类指令 | 见上表 |
+| `vel_rate` | `cmd_vel` 重复发送频率 | `20.0` Hz |
+| `cmd_vel_timeout` | 多久没收到 `cmd_vel` 就补发零速 | `0.5` s |
+| `ping_period` / `offline_timeout` | 判活周期 / 判离线阈值 | `0.2` s / `0.5` s |
+| `reconnect_interval` | 串口打不开或断开后的重试间隔 | `2.0` s |
+| `auto_field_ack` | 收到 `FIELD_STATUS` 自动回 `HOST_ACK` | `true` |
+
+**安全相关行为**（协议本身没有超时保护，都在节点这一侧兜）：
+
+- 串口一打开、以及节点退出前，都补发一帧零速 `CMD_VEL`，避免下位机保留上一条速度。
+- `CMD_VEL` 没有 ACK，因此按 `vel_rate` 重复发送最新指令抵抗丢帧；超过 `cmd_vel_timeout` 没有新指令就补一帧零速并停发。
+- 发出 `CMD_MOVE` / `CMD_VEL_TIME` 后进入"动作中"状态，此期间的 `cmd_vel` 不发送（否则会把动作打断），直到收到对应 `MOVE_DONE`、`ACK(result≠0)` 或超过预估时长 + 3 s。
+- 串口断开（拔线、下位机复位）自动重连，重连后先发零速。
+
+```bash
+roslaunch rescue_control serial_bridge.launch
+```
+
+```bash
+rostopic pub -1 /decision/cmd_vel geometry_msgs/Twist '{linear: {x: 0.2}}'
+```
+
+```bash
+rostopic echo /vehicle/ack /vehicle/field_status /vehicle/online
+```
+
+**联调方式**：没有实车时用仓库里的虚拟下位机 `scripts/virtual_mcu.py` 起一对 PTY，它按协议回 `PONG`/`ACK`/`MOVE_DONE` 并打印收到的下行帧：
+
+```bash
+rosrun rescue_control virtual_mcu.py                     # 打印 /dev/pts/N，Ctrl-C 退出并汇总
+rosrun rescue_control serial_bridge_node _port:=/dev/pts/N
+```
+
+步骤与判据见 [`doc/rescue/manual_test_guide.md`](../../doc/rescue/manual_test_guide.md) 阶段 G；编解码已按协议文档 §10 的 12 条用例逐字节校验，并验证了半帧、坏帧头、`SUM` 错、`LEN` 超限的重同步行为。
+
+## 端侧手工测试
+
+完整步骤、判据与验收记录表见 [`doc/rescue/manual_test_guide.md`](../../doc/rescue/manual_test_guide.md)：
+
+| 阶段 | 内容 | 关卡 |
+|---|---|---|
+| A | 假图 + 模型自检（不依赖相机） | 输入/输出频率一致，类别仅四类 |
+| B | 单相机 + 能力查询与参数配置 | ~16.6 Hz、`rgb8`、时间戳正常、`--get-fmt-video` 与 launch 一致 |
+| C | 双相机 + udev 固定设备名 | 两路同时运行无 `select timeout` |
+| D | 实时检测 | 检测频率≈相机频率、`rostopic delay` 不增长 |
+| E | 稳定性 | 30 min RSS/温度稳定、掉线可自动恢复 |
+| F | 标定与外参 | `camera_info` 的 K 非零、`frame_id` 与 URDF 一致 |
+
+> 相机能力查询（格式/分辨率/帧率/控制项）见上文"相机能力查询与参数配置"；本机需要 `v4l-utils`（`sudo apt install v4l-utils`）。

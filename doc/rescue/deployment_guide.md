@@ -90,6 +90,20 @@ sudo udevadm control --reload-rules && sudo udevadm trigger
 
 4. launch 中把 `camera*_device` 指向符号链接（如 `/dev/camera_left`），不要继续用 `/dev/videoX`。
 
+### 3.1 下位机串口设备
+
+`serial_bridge_node` 按 `~port` 打开与下位机相连的串口，协议参数固定 **921600 8N1、无流控**（见 [`doc/commu/上位机协议.md`](../commu/上位机协议.md)）。USB 转串口同样会随插拔顺序变成 `/dev/ttyUSB0` / `/dev/ttyACM0`，实机要固定成符号链接：
+
+```
+# /etc/udev/rules.d/99-rescue-mcu.rules
+SUBSYSTEM=="tty", ATTRS{idVendor}=="<VID>", ATTRS{idProduct}=="<PID>", ATTRS{serial}=="<序列号>", SYMLINK+="mcu", MODE="0666"
+```
+
+- 运行用户需在 `dialout` 组（`sudo usermod -aG dialout $USER`，重新登录生效）。
+- launch 里把 `port` 指向 `/dev/mcu`，不要继续用 `/dev/ttyUSBX`。
+- 节点在串口打不开/断开时按 `reconnect_interval` 自动重试，插拔线或下位机复位后无需重启节点；日志里出现 `vehicle online` 说明 `PING`/`PONG` 判活通过。
+- 没有实车时可先用 `rosrun rescue_control virtual_mcu.py` 起一个 PTY 虚拟下位机做协议联调（见 `manual_test_guide.md` 阶段 G）。
+
 ## 4. 相机参数适配（实机）
 
 本地的 BisonCam / GEMBIRD 只是调试用；端侧相机的支持范围需按实测确认：
@@ -185,6 +199,10 @@ WantedBy=multi-user.target
 - [ ] `use_sim_time=false`，图像时间戳正常（`rostopic hz` 与 `rostopic echo --noarr` 检查 stamp）
 - [ ] `ROS_IP`/`ROS_HOSTNAME` 按现场网络设置，`rqt_image_view` 可远程查看
 - [ ] 守护进程/`respawn` 已启用，拔插相机后能自动恢复
+- [ ] 下位机串口已固定为 `/dev/mcu`，运行用户在 `dialout` 组
+- [ ] `serial_bridge_node` 日志出现 `vehicle online`，`rostopic echo /vehicle/uptime` 递增
+- [ ] 逐条指令验证通过（速度/定点/舵机/急停，见 `manual_test_guide.md` 阶段 G）
+- [ ] 拔掉串口线 2 s 再插回，节点自动重连且重连后先发零速
 
 ## 9. 待确认（TBD）
 
@@ -196,10 +214,12 @@ WantedBy=multi-user.target
 | D-04 | 标定文件存放位置与命名 | 感知/控制侧 | `camera_info_url` |
 | D-05 | 实机相机 frame 命名与俯仰角 | 机械/感知 | `frame_id`、外参 |
 | D-06 | 是否需要远程图传（压缩插件） | 队伍分工 | 网络带宽预算 |
+| D-07 | 下位机串口芯片型号（VID/PID/序列号） | 需接上 MCU 后实测 `udevadm info` | udev 规则、固定设备名 |
 
 ## 10. 变更记录
 
 | 版本 | 日期 | 变更 | 维护人 |
 |---|---|---|---|
+| 0.3 | 2026-11-28 | 新增 §3.1 下位机串口设备（udev 固定、`dialout` 权限、自动重连）；检查清单补串口项；新增 D-07 | 控制侧 |
 | 0.2 | 2026-11-27 | 端侧落实为 LubanCat-4 V1（Ubuntu 20.04.6 / ROS Noetic desktop-full）；`usb_cam` 两端统一 **0.3.7** 并为节点补齐 `color_format` 适配；新增 §2.1 端侧 Git 访问（`ssh.github.com:443` + 部署密钥）；补端侧相机实测（~16.5 fps、推荐 YUYV、供电浪涌风险）；纠正 `extend` 说明；关闭 D-01 | 控制侧 |
 | 0.1 | 2026-11-25 | 初版：部署边界、依赖、设备与权限、相机参数、标定/TF、运行时差异、健壮性、检查清单、TBD | 控制侧 |

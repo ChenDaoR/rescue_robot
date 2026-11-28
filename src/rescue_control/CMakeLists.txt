@@ -23,13 +23,23 @@ find_package(Threads REQUIRED)
 add_message_files(FILES
   Detection2D.msg
   Detection2DArray.msg
+  MoveCommand.msg
+  TimedVelCommand.msg
+  ServoCommand.msg
+  CmdAck.msg
+  MoveDone.msg
+  VehicleState.msg
+  VehicleEvent.msg
+  FieldStatus.msg
 )
 generate_messages(DEPENDENCIES
   std_msgs
+  geometry_msgs
 )
 
 include_directories(
   ${catkin_INCLUDE_DIRS}
+  include
   include/yolo
   /usr/include/rga
 )
@@ -47,6 +57,20 @@ catkin_package(
     camera_info_manager
     usb_cam
     message_runtime
+)
+
+# 上下位机串口桥：决策话题 → 串口帧，回帧 → 状态话题。无硬件依赖，主机也能编译。
+add_executable(serial_bridge_node
+  src/serial_bridge_node.cpp
+  src/host_protocol.cpp
+)
+target_link_libraries(serial_bridge_node
+  ${catkin_LIBRARIES}
+  Threads::Threads
+)
+add_dependencies(serial_bridge_node
+  ${${PROJECT_NAME}_EXPORTED_TARGETS}
+  ${catkin_EXPORTED_TARGETS}
 )
 
 # 双 USB 相机节点：基于 usb_cam 的内部采集实现。
@@ -89,10 +113,14 @@ else()
   message(STATUS "rknnrt/rga not found (host build): skipping yolo11_detector")
 endif()
 
-install(TARGETS dual_usb_cam_node
+install(TARGETS dual_usb_cam_node serial_bridge_node
   RUNTIME DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
 )
 
 install(DIRECTORY launch config
   DESTINATION ${CATKIN_PACKAGE_SHARE_DESTINATION}
+)
+
+catkin_install_python(PROGRAMS scripts/virtual_mcu.py
+  DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
 )

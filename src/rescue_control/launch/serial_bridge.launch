@@ -1,0 +1,26 @@
+<launch>
+  <!-- 上下位机串口桥：决策话题 → 串口，回帧 → /vehicle/* 状态话题 -->
+  <node pkg="rescue_control" type="serial_bridge_node" name="serial_bridge" output="screen">
+    <param name="port"     value="/dev/ttyACM0"/>
+    <param name="baudrate" value="921600"/>
+
+    <!-- 下行：话题名留空即不订阅该类指令 -->
+    <param name="cmd_vel_topic"      value="/decision/cmd_vel"/>
+    <param name="cmd_move_topic"     value="/decision/cmd_move"/>
+    <param name="cmd_vel_time_topic" value="/decision/cmd_vel_time"/>
+    <param name="servo_topic"        value="/decision/cmd_servo"/>
+    <param name="estop_topic"        value="/decision/estop"/>
+
+    <!-- 安全：cmd_vel 按 vel_rate 重复发送（协议无 ACK），超过 cmd_vel_timeout 补发零速 -->
+    <param name="vel_rate"        value="20.0"/>
+    <param name="cmd_vel_timeout" value="0.5"/>
+
+    <!-- 判活：每 ping_period 发一次 PING，offline_timeout 内没有 PONG 判离线 -->
+    <param name="ping_period"       value="0.2"/>
+    <param name="offline_timeout"   value="0.5"/>
+    <param name="reconnect_interval" value="2.0"/>
+
+    <!-- 收到 FIELD_STATUS 自动回 HOST_ACK(0xAC)，让下位机停止重发 -->
+    <param name="auto_field_ack" value="true"/>
+  </node>
+</launch>
