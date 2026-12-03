@@ -8,12 +8,17 @@
     <param name="cmd_vel_topic"      value="/decision/cmd_vel"/>
     <param name="cmd_move_topic"     value="/decision/cmd_move"/>
     <param name="cmd_vel_time_topic" value="/decision/cmd_vel_time"/>
+    <param name="cmd_pose_topic"     value="/decision/cmd_pose"/>
     <param name="servo_topic"        value="/decision/cmd_servo"/>
     <param name="estop_topic"        value="/decision/estop"/>
 
     <!-- 安全：cmd_vel 按 vel_rate 重复发送（协议无 ACK），超过 cmd_vel_timeout 补发零速 -->
     <param name="vel_rate"        value="50.0"/>
     <param name="cmd_vel_timeout" value="0.2"/>
+
+    <!-- 场地系速度：协议建议 10 Hz；下位机 300 ms 收不到会自停并回 EVENT(3) -->
+    <param name="pose_rate"        value="10.0"/>
+    <param name="cmd_pose_timeout" value="0.3"/>
 
     <!-- 判活：每 ping_period 发一次 PING，offline_timeout 内没有 PONG 判离线 -->
     <param name="ping_period"       value="0.2"/>

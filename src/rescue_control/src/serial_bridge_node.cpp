@@ -1,11 +1,11 @@
 // 上下位机串口桥：把决策话题按协议转发给下位机，并把回帧解析成 ROS 话题。
 //
-// 协议见 doc/commu/上位机协议.md：
-//   - 下行：cmd_vel / cmd_move / cmd_vel_time / cmd_servo / estop
+// 协议见 doc/commu/上位机协议_v2.md：
+//   - 下行：cmd_vel / cmd_move / cmd_vel_time / cmd_pose / cmd_servo / estop
 //   - 上行：ack / move_done / state / event / field_status / uptime / online
 //
-// 下行消息沿用 ROS base_link 约定（+x 向前、+y 向左），节点内部换算到车体系
-// （+x 向右、+y 向前）；Twist 用 m/s、rad/s，协议要 cm/s、mrad/s，也在这里换算。
+// 坐标约定：+x 向前、+y 向左，与 /block_perception/odom_aligned 一致；下位机已同步，
+// 节点不做轴交换，只换算单位（Twist 用 m/s、rad/s，协议要 cm/s、mrad/s）。
 #include <fcntl.h>
 #include <poll.h>
 #include <termios.h>
@@ -32,6 +32,7 @@
 #include <rescue_control/FieldStatus.h>
 #include <rescue_control/MoveCommand.h>
 #include <rescue_control/MoveDone.h>
+#include <rescue_control/PoseCommand.h>
 #include <rescue_control/ServoCommand.h>
 #include <rescue_control/TimedVelCommand.h>
 #include <rescue_control/VehicleEvent.h>
@@ -45,6 +46,8 @@ namespace host_proto = rescue_control::host_proto;
 
 constexpr double kMaxLinearCmS = 200.0;
 constexpr double kMaxAngularMradS = 3000.0;
+constexpr double kMaxPoseLinearCmS = 130.0;
+constexpr double kMaxPoseAngularMradS = 13000.0;
 constexpr double kMaxMoveCm = 3000.0;
 constexpr double kMinServoDeg = 0.0;
 constexpr double kMaxServoDeg = 270.0;
@@ -61,8 +64,8 @@ struct CarVel {
 
 CarVel toCarVel(const geometry_msgs::Twist& twist) {
   CarVel v;
-  v.vx_cm_s = clampI16(-twist.linear.y * 100.0, kMaxLinearCmS);
-  v.vy_cm_s = clampI16(twist.linear.x * 100.0, kMaxLinearCmS);
+  v.vx_cm_s = clampI16(twist.linear.x * 100.0, kMaxLinearCmS);
+  v.vy_cm_s = clampI16(twist.linear.y * 100.0, kMaxLinearCmS);
   v.wz_mrad_s = clampI16(twist.angular.z * 1000.0, kMaxAngularMradS);
   return v;
 }
@@ -73,6 +76,21 @@ std::vector<uint8_t> velPayload(const CarVel& v) {
   host_proto::putI16(p, v.vx_cm_s);
   host_proto::putI16(p, v.vy_cm_s);
   host_proto::putI16(p, v.wz_mrad_s);
+  return p;
+}
+
+// 场地系 = /block_perception/odom_aligned（+x 前、+y 左、逆时针为正），只换单位
+std::vector<uint8_t> posePayload(const rescue_control::PoseCommand& msg) {
+  std::vector<uint8_t> p;
+  p.reserve(8);
+  host_proto::putI16(p, clampI16(msg.vx_w * 100.0, kMaxPoseLinearCmS));
+  host_proto::putI16(p, clampI16(msg.vy_w * 100.0, kMaxPoseLinearCmS));
+  double deg = std::fmod(static_cast<double>(msg.yaw) * (180.0 / M_PI) * 10.0, 3600.0);
+  if (deg < 0.0) {
+    deg += 3600.0;
+  }
+  host_proto::putU16(p, static_cast<uint16_t>(std::lround(deg) % 3600));
+  host_proto::putI16(p, clampI16(msg.wz * 1000.0, kMaxPoseAngularMradS));
   return p;
 }
 
@@ -221,6 +239,8 @@ class SerialBridge {
     pnh_.param("offline_timeout", offline_timeout_, 0.5);
     pnh_.param("vel_rate", vel_rate_, 20.0);
     pnh_.param("cmd_vel_timeout", cmd_vel_timeout_, 0.5);
+    pnh_.param("pose_rate", pose_rate_, 10.0);
+    pnh_.param("cmd_pose_timeout", cmd_pose_timeout_, 0.3);
     pnh_.param("auto_field_ack", auto_field_ack_, true);
 
     std::string topic;
@@ -249,6 +269,7 @@ class SerialBridge {
     const std::string vel_topic = subscribe("cmd_vel_topic", "/decision/cmd_vel");
     const std::string move_topic = subscribe("cmd_move_topic", "/decision/cmd_move");
     const std::string vel_time_topic = subscribe("cmd_vel_time_topic", "/decision/cmd_vel_time");
+    const std::string pose_topic = subscribe("cmd_pose_topic", "/decision/cmd_pose");
     const std::string servo_topic = subscribe("servo_topic", "/decision/cmd_servo");
     const std::string estop_topic = subscribe("estop_topic", "/decision/estop");
 
@@ -261,6 +282,9 @@ class SerialBridge {
     if (!vel_time_topic.empty()) {
       vel_time_sub_ = nh_.subscribe(vel_time_topic, 1, &SerialBridge::onCmdVelTime, this);
     }
+    if (!pose_topic.empty()) {
+      pose_sub_ = nh_.subscribe(pose_topic, 1, &SerialBridge::onCmdPose, this);
+    }
     if (!servo_topic.empty()) {
       servo_sub_ = nh_.subscribe(servo_topic, 1, &SerialBridge::onServo, this);
     }
@@ -271,14 +295,20 @@ class SerialBridge {
     if (vel_rate_ <= 0.0) {
       vel_rate_ = 20.0;
     }
+    if (pose_rate_ <= 0.0) {
+      pose_rate_ = 10.0;
+    }
     vel_timer_ = nh_.createTimer(ros::Duration(1.0 / vel_rate_), &SerialBridge::onVelTimer, this);
+    pose_timer_ = nh_.createTimer(ros::Duration(1.0 / pose_rate_), &SerialBridge::onPoseTimer, this);
     ping_timer_ = nh_.createTimer(ros::Duration(std::max(0.02, ping_period_)),
                                   &SerialBridge::onPingTimer, this);
 
     reader_ = std::thread(&SerialBridge::readLoop, this);
 
-    ROS_INFO("serial_bridge: %s @ %d baud, cmd_vel repeat %.0f Hz, stop %.2f s after last command", port_.c_str(),
-             baud_, vel_rate_, cmd_vel_timeout_);
+    ROS_INFO("serial_bridge: %s @ %d baud, cmd_vel repeat %.0f Hz (stop %.2f s), "
+             "cmd_pose repeat %.0f Hz (stop %.2f s)",
+             port_.c_str(), baud_, vel_rate_, cmd_vel_timeout_, pose_rate_,
+             cmd_pose_timeout_);
     return true;
   }
 
@@ -300,11 +330,20 @@ class SerialBridge {
     return true;
   }
 
-  // ROS base_link（+x 前、+y 左）→ 车体（+x 右、+y 前）
+  // 与下位机直通：+x 前、+y 左
   void onCmdVel(const geometry_msgs::Twist::ConstPtr& msg) {
     cmd_vel_payload_ = velPayload(toCarVel(*msg));
     have_cmd_vel_ = true;
     last_cmd_vel_stamp_ = ros::Time::now();
+    // 下位机收到 CMD_VEL 会退出场地系模式，这里也停发 pose，避免两种指令互相打架
+    have_cmd_pose_ = false;
+  }
+
+  void onCmdPose(const rescue_control::PoseCommand::ConstPtr& msg) {
+    cmd_pose_payload_ = posePayload(*msg);
+    have_cmd_pose_ = true;
+    last_cmd_pose_stamp_ = ros::Time::now();
+    have_cmd_vel_ = false;
   }
 
   void onCmdVelTime(const rescue_control::TimedVelCommand::ConstPtr& msg) {
@@ -321,12 +360,13 @@ class SerialBridge {
     move_seq_ = seq;
     move_deadline_ = ros::Time::now() + ros::Duration(msg->dur_ms / 1000.0 + 2.0);
     have_cmd_vel_ = false;
+    have_cmd_pose_ = false;
     ROS_INFO("CMD_VEL_TIME seq=%u: run for %u ms", seq, msg->dur_ms);
   }
 
   void onCmdMove(const rescue_control::MoveCommand::ConstPtr& msg) {
-    const int16_t car_x = clampI16(-static_cast<double>(msg->y_cm), kMaxMoveCm);
-    const int16_t car_y = clampI16(static_cast<double>(msg->x_cm), kMaxMoveCm);
+    const int16_t car_x = clampI16(static_cast<double>(msg->x_cm), kMaxMoveCm);
+    const int16_t car_y = clampI16(static_cast<double>(msg->y_cm), kMaxMoveCm);
     const uint16_t speed =
         std::max<uint16_t>(5, std::min<uint16_t>(100, msg->speed_cm_s));
 
@@ -346,6 +386,7 @@ class SerialBridge {
     move_seq_ = seq;
     move_deadline_ = ros::Time::now() + ros::Duration(dist / speed + 3.0);
     have_cmd_vel_ = false;
+    have_cmd_pose_ = false;
     ROS_INFO("CMD_MOVE seq=%u: %.0f cm at %u cm/s", seq, dist, speed);
   }
 
@@ -371,6 +412,7 @@ class SerialBridge {
     if (send(host_proto::kEstop, p, &seq)) {
       ROS_WARN("ESTOP seq=%u sent", seq);
       have_cmd_vel_ = false;
+      have_cmd_pose_ = false;
       move_pending_ = false;
     }
   }
@@ -395,6 +437,25 @@ class SerialBridge {
       return;
     }
     send(host_proto::kCmdVel, cmd_vel_payload_, nullptr);
+  }
+
+  // CMD_POSE：下位机 300 ms 收不到就自停并回 EVENT(3)，这里按 pose_rate 重发。
+  // 超时后停发，不在桥侧补零速——让下位机走自己的超时流程（会回 EVENT(3)）。
+  void onPoseTimer(const ros::TimerEvent&) {
+    if (!have_cmd_pose_) {
+      return;
+    }
+    if (move_pending_) {
+      return;  // 动作中不发，避免打断 CMD_MOVE / CMD_VEL_TIME
+    }
+    const ros::Time now = ros::Time::now();
+    if (cmd_pose_timeout_ > 0.0 && (now - last_cmd_pose_stamp_).toSec() > cmd_pose_timeout_) {
+      ROS_WARN("no cmd_pose for %.2f s, stopped repeating; vehicle stops by its own 300 ms timeout",
+               cmd_pose_timeout_);
+      have_cmd_pose_ = false;
+      return;
+    }
+    send(host_proto::kCmdPose, cmd_pose_payload_, nullptr);
   }
 
   void onPingTimer(const ros::TimerEvent&) {
@@ -565,6 +626,10 @@ class SerialBridge {
           ROS_WARN("vehicle reports ESTOP was received");
           move_pending_ = false;
           have_cmd_vel_ = false;
+          have_cmd_pose_ = false;
+        } else if (msg.code == 3) {
+          ROS_WARN("vehicle reports CMD_POSE timeout, stopped and left field-frame mode");
+          have_cmd_pose_ = false;
         } else {
           ROS_INFO("EVENT: code=%u data=%u", msg.code, msg.data);
         }
@@ -609,20 +674,26 @@ class SerialBridge {
   double offline_timeout_ = 0.5;
   double vel_rate_ = 20.0;
   double cmd_vel_timeout_ = 0.5;
+  double pose_rate_ = 10.0;
+  double cmd_pose_timeout_ = 0.3;
   bool auto_field_ack_ = true;
 
   std::string ack_topic_, move_done_topic_, state_topic_, event_topic_, field_status_topic_,
       uptime_topic_, online_topic_;
 
-  ros::Subscriber vel_sub_, move_sub_, vel_time_sub_, servo_sub_, estop_sub_;
+  ros::Subscriber vel_sub_, move_sub_, vel_time_sub_, pose_sub_, servo_sub_, estop_sub_;
   ros::Publisher ack_pub_, move_done_pub_, state_pub_, event_pub_, field_pub_, uptime_pub_,
       online_pub_;
-  ros::Timer vel_timer_, ping_timer_;
+  ros::Timer vel_timer_, pose_timer_, ping_timer_;
 
   std::vector<uint8_t> zero_vel_;
   std::vector<uint8_t> cmd_vel_payload_ = velPayload(CarVel());
   bool have_cmd_vel_ = false;
   ros::Time last_cmd_vel_stamp_;
+
+  std::vector<uint8_t> cmd_pose_payload_ = posePayload(rescue_control::PoseCommand());
+  bool have_cmd_pose_ = false;
+  ros::Time last_cmd_pose_stamp_;
 
   bool move_pending_ = false;
   uint8_t move_type_ = 0;

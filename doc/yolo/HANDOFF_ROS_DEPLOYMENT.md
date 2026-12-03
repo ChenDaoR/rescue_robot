@@ -501,7 +501,7 @@ rostopic bw /rescue/detections
 |---|---|---|
 | 1 | ~~图像来源最终选哪种？~~ **已确定（2026-11-27）：板端 USB 摄像头** | 已装 `usb_cam` 0.3.7；`rescue_control` 发布 `/camera1/image_raw`，节点直接订阅即可 |
 | 2 | ~~检测结果是一次发一条还是一帧数组？~~ **已按一帧数组实现（2026-11-27）** | `rescue_control/Detection2DArray`：每帧一条，header 与输入图像一致，无目标时为空数组 |
-| 3 | ~~下游是否需要带框图？~~ **已实现（2026-11-28）** | `~publish_debug_image:=true` 时发布 `<cameraN>/debug_image`（`rgb8`，画框 + `类别 置信度` 标注，颜色按类别固定，线宽/字号随分辨率缩放） |
+| 3 | ~~下游是否需要带框图？~~ **已实现（2026-11-28）** | `~cameraN/publish_debug_image:=true`（逐路）时发布 `<cameraN>/debug_image`（`rgb8`，画框 + `类别 置信度` 标注，颜色按类别固定，线宽/字号随分辨率缩放） |
 | 4 | 下游对 `conf` 阈值的期望？ | 部署默认取 **0.8**，参数 `~conf_threshold` 可调 |
 | 5 | 节点运行频率目标（5/15/30 FPS）？ | 已确认相机实际只有 ~16.5 fps；当前每帧都推理，无零拷贝 |
 

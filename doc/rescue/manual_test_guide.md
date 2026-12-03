@@ -14,7 +14,7 @@
 |---|---|---|
 | `dual_usb_cam_node` | `devel/lib/rescue_control/dual_usb_cam_node` | 双路 USB 相机采集，发布 `<cameraN>/image_raw`、`<cameraN>/camera_info` |
 | `yolo11_detector` | `devel/lib/rescue_control/yolo11_detector` | 订阅图像，NPU 推理，发布 `<cameraN>/detections` |
-| `serial_bridge_node` | `devel/lib/rescue_control/serial_bridge_node` | 决策话题 ↔ 下位机串口帧（协议见 `doc/commu/上位机协议.md`） |
+| `serial_bridge_node` | `devel/lib/rescue_control/serial_bridge_node` | 决策话题 ↔ 下位机串口帧（协议见 `doc/commu/上位机协议_v2.md`） |
 
 前提：ROS Noetic 已装、`usb_cam` 为 **0.3.7**、`/usr/lib/librknnrt.so`（1.6.0）与 `/usr/include/rga/im2d.h` 在位、
 模型 `/opt/models/best_rk3588_i8.rknn` 已放置。以上 §1 会逐项复核。
@@ -583,7 +583,7 @@ rostopic delay /camera1/detections
 带框图（可选，排查误检/漏检时很有用）：
 
 ```bash
-roslaunch rescue_control yolo11_detector.launch publish_debug_image:=true
+roslaunch rescue_control yolo11_detector.launch camera1_publish_debug_image:=true camera2_publish_debug_image:=true
 rosrun image_view image_view image:=/camera1/debug_image _image_transport:=compressed
 ```
 
@@ -604,7 +604,7 @@ rosrun image_view image_view image:=/camera1/debug_image _image_transport:=compr
 | 空场地 | 空数组 | |
 | 远距离/小目标 | 允许漏检，记录最近可检距离 | |
 
-> 需要目视核对框位置时，用 `publish_debug_image:=true` 发布 `/cameraN/debug_image`（用法与判据见 D-3）。
+> 需要目视核对框位置时，用 `camera1_publish_debug_image:=true` / `camera2_publish_debug_image:=true` 逐路发布 `/cameraN/debug_image`（用法与判据见 D-3）。
 
 ### D-5 阈值调参
 
@@ -701,7 +701,7 @@ rosrun tf tf_echo base_link camera1_link
 
 ## 8. 阶段 G：下位机串口链路
 
-分两步：不接 MCU 先验协议，接上 MCU 再验真实链路。话题与参数说明见 `src/rescue_control/README.md`，协议本身见 `doc/commu/上位机协议.md`。
+分两步：不接 MCU 先验协议，接上 MCU 再验真实链路。话题与参数说明见 `src/rescue_control/README.md`，协议本身见 `doc/commu/上位机协议_v2.md`。
 
 ### G-1 无 MCU：PTY 虚拟下位机
 
@@ -727,27 +727,33 @@ rostopic pub -1 /decision/cmd_vel geometry_msgs/Twist '{linear: {y: 0.3}}'
 rostopic pub -1 /decision/cmd_move rescue_control/MoveCommand '{x_cm: 20, y_cm: 0, speed_cm_s: 40}'
 rostopic pub -1 /decision/cmd_servo rescue_control/ServoCommand '{id: 1, angle_deg: 135.0}'
 rostopic pub -1 /decision/cmd_vel_time rescue_control/TimedVelCommand '{twist: {linear: {x: 0.2}}, dur_ms: 300}'
+rostopic pub -r 10 /decision/cmd_pose rescue_control/PoseCommand '{vx_w: 0.5, vy_w: 0.0, yaw: 1.5708, wz: 0.3}'   # Ctrl-C 停止
 rostopic pub -1 /decision/estop std_msgs/Bool '{data: true}'
 ```
 
-判据（虚拟下位机打印的载荷，坐标已换算到车体系 `+x 右 / +y 前`）：
+判据（虚拟下位机打印的载荷；与下位机直通：`+x` 前、`+y` 左，单位 cm/s、cm）：
 
 | 指令 | 期望载荷 |
 |---|---|
-| 前进 0.2 m/s | `00 00 14 00 00 00`（vy = 20 cm/s） |
-| 向左 0.3 m/s | `e2 ff 00 00 00 00`（vx = -30） |
-| 前进 20 cm @40 | `00 00 14 00 28 00` |
+| 前进 0.2 m/s | `14 00 00 00 00 00`（vx = 20 cm/s） |
+| 向左 0.3 m/s | `00 00 1e 00 00 00`（vy = +30 cm/s） |
+| 前进 20 cm @40 | `14 00 00 00 28 00` |
 | 舵机 id=1 135° | `01 46 05` |
-| 定时 300 ms | `00 00 14 00 00 00 2c 01` |
+| 定时 300 ms | `14 00 00 00 00 00 2c 01` |
+| 场地系 0.5 m/s、yaw 90°、wz 0.3 | `32 00 00 00 84 03 2c 01`（vx_w=50、vy_w=0、yaw=900、wz=300） |
 | 急停 | `00`，随后收到 `EVENT(02 00)` 与 `ACK` |
 
-另外要看到：停发 `cmd_vel` 满 `cmd_vel_timeout`（部署默认 0.2 s）后补发一帧全零速度；节点 Ctrl-C 退出前也补发一帧零速。
+另外要看到：
+
+- 停发 `cmd_vel` 满 `cmd_vel_timeout`（部署默认 0.2 s）后补发一帧全零速度；节点 Ctrl-C 退出前也补发一帧零速。
+- 停发 `cmd_pose` 满 `cmd_pose_timeout`（默认 0.3 s）后桥日志出现 `no cmd_pose for 0.30 s, stopped repeating`；再过 300 ms 虚拟下位机回 `EVENT(03 00)`，桥日志出现 `vehicle reports CMD_POSE timeout`。
+- 同时发 `cmd_vel` 和 `cmd_pose` 时，桥只转发后收到的那个，另一个停发（两边不会互相打断）。
 
 ### G-2 接 MCU：真实链路
 
 ```bash
 ls -l /dev/ttyS0                                        # 板载 UART，launch 默认 port
-sudo -E roslaunch rescue_control serial_bridge.launch   # cat 用户不在 dialout 组时用 sudo -E
+roslaunch rescue_control serial_bridge.launch           # cat 用户已在 dialout 组
 ```
 
 判活与上报：
@@ -775,7 +781,21 @@ rosrun rescue_control decision_sim.py --speed 0.2                          # 全
 
 也可以逐条手发 G-1 的 `rostopic` 指令，确认定点、急停等协议级指令。
 
-**注意**：`CMD_MOVE` / `CMD_VEL_TIME` 执行期间桥会忽略 `cmd_vel`（动作结束后恢复发送最新速度）；任何异常先发 `/decision/estop true`。
+**场地系速度 `cmd_pose`（v2 新增）**：车架空后再测，先给小值（`wz` 很灵敏）：
+
+```bash
+rostopic pub -r 10 /decision/cmd_pose rescue_control/PoseCommand '{vx_w: 0.2, vy_w: 0.0, yaw: 0.0, wz: 0.0}'   # Ctrl-C 停止
+```
+
+判据：
+
+- 车沿场地 +x 方向平移，车头保持 0°；每帧回 `ACK(cmd_type=7, result=0)`（10 Hz，用 `rostopic hz /vehicle/ack` 核对约 10 Hz）。
+- 把 `yaw` 改成 `1.5708` 再发：车应保持车头朝场地 +y（90°）、沿场地 +x 平移，即相对车体向右侧移。
+- 加 `wz: 0.5`：边自转边平移；`|wz|` 越大平移速度被压得越低（自转优先）。
+- Ctrl-C 停发后 0.3 s 桥停止重发，再 0.3 s 下位机自停并回 `EVENT(3)`；`rostopic echo /vehicle/event` 能看到 `code: 3`。
+- 发 `cmd_pose` 期间再发 `cmd_vel`：车立即切回普通速度模式（桥同时停发 pose）。
+
+**注意**：`CMD_MOVE` / `CMD_VEL_TIME` 执行期间桥会忽略 `cmd_vel` / `cmd_pose`（动作结束后恢复发送最新速度）；任何异常先发 `/decision/estop true`。
 
 ---
 
@@ -845,11 +865,13 @@ source /opt/ros/noetic/setup.bash && export ROS_MASTER_URI=http://10.137.15.112:
 | 13 | 标定文件加载，camera_info 非零（F） | §7 | ☐ | |
 | 14 | frame_id 与 URDF 一致（F） | §7 | ☐ | |
 | 15 | 冷启动自恢复（E-3） | §6 | ☐ | |
-| 16 | 虚拟下位机协议自检：六条指令载荷正确（G-1） | §8 | ☐ | |
+| 16 | 虚拟下位机协议自检：七条指令载荷正确（G-1） | §8 | ☐ | |
 | 17 | `cmd_vel` 超时（0.2 s）补零速、退出前补零速（G-1） | §8 | ☐ | |
 | 18 | 接 MCU 后 `vehicle online`、`uptime` 递增（G-2） | §8 | ☐ | |
 | 19 | 实车动作与指令一致 + 拔插自动重连（G-2） | §8 | ☐ | |
 | 20 | `decision_sim.py` 全序列通过（含 `ACK`/`MOVE_DONE`、舵机、组合动作） | §8 | ☐ | |
+| 21 | `cmd_pose` 帧编码正确、10 Hz 重发、停发后收到 `EVENT(3)`（G-1） | §8 | ☐ | |
+| 22 | 实车 `cmd_pose` 平移/转向/自转与 `yaw`、`wz` 一致（G-2） | §8 | ☐ | |
 
 ---
 

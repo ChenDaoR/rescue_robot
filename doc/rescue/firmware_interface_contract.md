@@ -42,6 +42,7 @@
 
 - `x` 向前、`y` 向左、`z` 向上；yaw 逆时针为正。
 - 单位：长度 m，速度 m/s，角度 rad，角速度 rad/s，时间 s。配置中允许使用 deg，进入算法前统一转 rad。
+- **控制速度接口**（`/cmd_vel`、串口 `CMD_VEL` / `CMD_VEL_TIME` / `CMD_MOVE` / `CMD_POSE`）统一采用上述轴向：`+x` 前、`+y` 左、俯视逆时针为正，与 `/block_perception/odom_aligned` 各轴同向；下位机已同步为同一约定，串口**直通、无轴交换**。仿真与实机一致。
 
 | frame | 含义 | 发布者 |
 |---|---|---|
@@ -61,7 +62,7 @@ TF 链：`odom → base_footprint → base_link → wheel/sensor/gripper`。**`w
 
 | 接口 | 类型 | 方向 | 频率 | frame | 说明 |
 |---|---|---|---|---|---|
-| `/cmd_vel` | `geometry_msgs/Twist` | 上位机 → 运行实体 | 建议 20–50 Hz | — | `linear.x=vx`、`linear.y=vy`、`angular.z=ω`；其余字段必须为 0 |
+| `/cmd_vel` | `geometry_msgs/Twist` | 上位机 → 运行实体 | 建议 20–50 Hz | — | `linear.x=vx`、`linear.y=vy`、`angular.z=ω`；轴向与 `/block_perception/odom_aligned` 一致（`+x` 前、`+y` 左）；其余字段必须为 0 |
 | `/odom` | `nav_msgs/Odometry` | 运行实体 → 上位机 | 50 Hz | `header.frame_id=odom`，`child_frame_id=base_footprint` | 位姿与机体速度；时间戳使用 ROS 时间（仿真中为仿真时间） |
 | `/joint_states` | `sensor_msgs/JointState` | 仿真内部（ros_control → mock） | 50 Hz | — | 轮位/轮速，充当 mock 的"编码器"；实机对应串口编码器数据 |
 | TF `odom→base_footprint` | `tf2` | 运行实体 → 全网 | 50 Hz | — | 由运行实体发布 |
@@ -74,6 +75,7 @@ TF 链：`odom → base_footprint → base_link → wheel/sensor/gripper`。**`w
 ### 3.2 语义与失败处理
 
 - **指令解释**：仅使用 `linear.x`、`linear.y`、`angular.z`；其余字段非零时报错并丢弃该消息。
+- **坐标约定**：`/cmd_vel` 与串口速度指令同向直通——`+x` 前、`+y` 左、俯视逆时针为正，与 `/block_perception/odom_aligned` 各轴一致；上下位机均不做轴交换。
 - **非法值**：`NaN/Inf` 一律丢弃并记录故障计数；连续 3 条非法消息按超时处理（三轮归零）。
 - **限幅**：速度与加速度限幅由运行实体执行（数值见 §6，TBD）。
 - **看门狗**：超过 `watchdog_timeout`（建议 0.2–0.3 s，暂定）未收到合法 `/cmd_vel` → 三轮目标速度归零；收到下一条合法指令后恢复。
@@ -121,8 +123,8 @@ TF 链：`odom → base_footprint → base_link → wheel/sensor/gripper`。**`w
 /* 纯函数接口草案：不包含任何 HAL/CMSIS/RTOS 头文件，可在 PC 上编译与单元测试 */
 
 typedef struct {
-    float vx;   /* m/s，机体 +x */
-    float vy;   /* m/s，机体 +y */
+    float vx;   /* m/s，机体 +x（前） */
+    float vy;   /* m/s，机体 +y（左） */
     float wz;   /* rad/s，逆时针为正 */
 } omni_cmd_t;
 

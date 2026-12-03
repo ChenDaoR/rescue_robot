@@ -1,0 +1,11 @@
+<launch>
+  <arg name="tree_file" default="$(find rescue_control)/bt/main.xml"/>
+  <arg name="tick_rate" default="20.0"/>
+  <arg name="zero_on_abort" default="true"/>
+
+  <node pkg="rescue_control" type="decision_node" name="decision_node" output="screen">
+    <param name="tree_file" value="$(arg tree_file)"/>
+    <param name="tick_rate" value="$(arg tick_rate)"/>
+    <param name="zero_on_abort" value="$(arg zero_on_abort)"/>
+  </node>
+</launch>

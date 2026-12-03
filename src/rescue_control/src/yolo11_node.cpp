@@ -2,7 +2,7 @@
 // 每路相机一个独立的 rknn_app_context 与独立订阅回调线程；
 // 订阅 <cameraN>/image_raw，逐帧发布 Detection2DArray 到 <cameraN>/detections。
 // 不依赖 cv_bridge：直接读 sensor_msgs::Image 的 data。
-// 可选（~publish_debug_image）发布画了框的图像 <cameraN>/debug_image。
+// 可选（~cameraN/publish_debug_image，逐路独立）发布画了框的图像 <cameraN>/debug_image。
 
 #include <algorithm>
 #include <cstdint>
@@ -241,10 +241,8 @@ int main(int argc, char** argv) {
   pnh.param("label_path", label_path, std::string(""));
   float conf_threshold = 0.5f;
   float nms_threshold = 0.45f;
-  bool publish_debug_image = false;
   pnh.param("conf_threshold", conf_threshold, conf_threshold);
   pnh.param("nms_threshold", nms_threshold, nms_threshold);
-  pnh.param("publish_debug_image", publish_debug_image, publish_debug_image);
 
   if (init_post_process(label_path.empty() ? nullptr : label_path.c_str()) != 0) {
     ROS_FATAL("failed to load labels: %s", label_path.c_str());
@@ -267,6 +265,8 @@ int main(int argc, char** argv) {
               "/" + config.name + "/detections");
     pnh.param(prefix + "/debug_topic", config.debug_topic,
               "/" + config.name + "/debug_image");
+    bool publish_debug_image = false;
+    pnh.param(prefix + "/publish_debug_image", publish_debug_image, false);
 
     std::unique_ptr<rescue_control::CameraDetector> detector(
         new rescue_control::CameraDetector(nh, config, model_path,

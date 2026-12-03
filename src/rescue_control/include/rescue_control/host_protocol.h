@@ -1,4 +1,4 @@
-// 上下位机串口协议（doc/commu/上位机协议.md）
+// 上下位机串口协议（doc/commu/上位机协议_v2.md）
 //
 // 帧格式：0xAA 0x55 | TYPE | SEQ | LEN | PAYLOAD | SUM | 0x0D 0x0A
 // 多字节数值小端；SUM 是 TYPE..PAYLOAD 末字节的 8 位累加和。
@@ -22,11 +22,12 @@ constexpr size_t kOverhead = 8;  // 帧头 2 + TYPE + SEQ + LEN + SUM + 帧尾 2
 
 // 上位机 → 车
 enum HostToCar : uint8_t {
-  kCmdVel = 0x01,      // i16 vx, i16 vy, i16 wz
-  kCmdVelTime = 0x02,  // i16 vx, i16 vy, i16 wz, u16 dur_ms
-  kCmdMove = 0x03,     // i16 x_cm, i16 y_cm, u16 speed_cm_s
+  kCmdVel = 0x01,      // i16 vx(前), i16 vy(左), i16 wz(mrad/s，逆时针为正)
+  kCmdVelTime = 0x02,  // 同上 + u16 dur_ms
+  kCmdMove = 0x03,     // i16 x_cm(前), i16 y_cm(左), u16 speed_cm_s
   kCmdServo = 0x04,    // u8 id, u16 angle_0p1deg
   kPing = 0x05,
+  kCmdPose = 0x07,     // i16 vx_w(前), i16 vy_w(左), u16 yaw_0p1deg, i16 wz
   kHostAck = 0xAC,     // u8 acked_type, u8 acked_seq
   kEstop = 0xFF,       // u8 reason（可省）
 };

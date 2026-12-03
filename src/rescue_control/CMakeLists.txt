@@ -20,11 +20,17 @@ find_package(catkin REQUIRED COMPONENTS
 )
 find_package(Threads REQUIRED)
 
+# BehaviorTree.CPP 4.11：安装前缀默认 ~/opt/btcpp-4.11，可用 -DBTCPP_PREFIX=... 覆盖。
+set(BTCPP_PREFIX "$ENV{HOME}/opt/btcpp-4.11" CACHE PATH "BehaviorTree.CPP install prefix")
+list(APPEND CMAKE_PREFIX_PATH "${BTCPP_PREFIX}")
+find_package(behaviortree_cpp REQUIRED)
+
 add_message_files(FILES
   Detection2D.msg
   Detection2DArray.msg
   MoveCommand.msg
   TimedVelCommand.msg
+  PoseCommand.msg
   ServoCommand.msg
   CmdAck.msg
   MoveDone.msg
@@ -73,6 +79,41 @@ add_dependencies(serial_bridge_node
   ${catkin_EXPORTED_TARGETS}
 )
 
+# BehaviorTree.CPP 4.11 集成冒烟测试：验证 ROS 1 + BT 4.11 的编译/链接/运行。
+add_executable(bt_smoke_test src/bt_smoke_test.cpp)
+set_target_properties(bt_smoke_test PROPERTIES
+  CXX_STANDARD 17
+  CXX_STANDARD_REQUIRED ON
+)
+target_link_libraries(bt_smoke_test
+  ${catkin_LIBRARIES}
+  BT::behaviortree_cpp
+)
+add_dependencies(bt_smoke_test
+  ${${PROJECT_NAME}_EXPORTED_TARGETS}
+  ${catkin_EXPORTED_TARGETS}
+)
+
+# 决策主节点：世界状态缓存 + 外层守卫 + 行为树 tick。
+add_executable(decision_node
+  src/decision_node.cpp
+  src/decision/world_model.cpp
+  src/bt_nodes/guards.cpp
+  src/bt_nodes/motion.cpp
+)
+set_target_properties(decision_node PROPERTIES
+  CXX_STANDARD 17
+  CXX_STANDARD_REQUIRED ON
+)
+target_link_libraries(decision_node
+  ${catkin_LIBRARIES}
+  BT::behaviortree_cpp
+)
+add_dependencies(decision_node
+  ${${PROJECT_NAME}_EXPORTED_TARGETS}
+  ${catkin_EXPORTED_TARGETS}
+)
+
 # 双 USB 相机节点：基于 usb_cam 的内部采集实现。
 add_executable(dual_usb_cam_node src/dual_usb_cam_node.cpp)
 target_link_libraries(dual_usb_cam_node
@@ -117,16 +158,17 @@ else()
   message(STATUS "rknnrt/rga not found (host build): skipping yolo11_detector")
 endif()
 
-install(TARGETS dual_usb_cam_node serial_bridge_node
+install(TARGETS dual_usb_cam_node serial_bridge_node bt_smoke_test decision_node
   RUNTIME DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
 )
 
-install(DIRECTORY launch config
+install(DIRECTORY launch config bt
   DESTINATION ${CATKIN_PACKAGE_SHARE_DESTINATION}
 )
 
 catkin_install_python(PROGRAMS
   scripts/virtual_mcu.py
   scripts/decision_sim.py
+  scripts/serial_test.py
   DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
 )

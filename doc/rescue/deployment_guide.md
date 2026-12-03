@@ -92,12 +92,12 @@ sudo udevadm control --reload-rules && sudo udevadm trigger
 
 ### 3.1 下位机串口设备
 
-`serial_bridge_node` 按 `~port` 打开与下位机相连的串口，协议参数固定 **921600 8N1、无流控**（见 [`doc/commu/上位机协议.md`](../commu/上位机协议.md)）。
+`serial_bridge_node` 按 `~port` 打开与下位机相连的串口，协议参数固定 **921600 8N1、无流控**（见 [`doc/commu/上位机协议_v2.md`](../commu/上位机协议_v2.md)）。
 
 实机走**板载 UART `/dev/ttyS0`**，与下位机 MCU 的串口直连（注意电平匹配），不需要 udev 规则：
 
-- `launch/serial_bridge.launch` 的默认值即部署值：`port=/dev/ttyS0`、`baudrate=921600`、`vel_rate=50.0`、`cmd_vel_timeout=0.2`、`reconnect_interval=1.0`。50 Hz 重发 + 0.2 s 超时停车比仿真调参更灵敏，调试时勿随意放宽。
-- 运行用户需在 `dialout` 组。板卡上 `cat` 用户当前**不在**该组，用 `sudo -E rosrun rescue_control serial_bridge_node ...` 启动（`-E` 保留 `ROS_*` 环境）。长期方案：`sudo usermod -aG dialout $USER` 后重新登录。
+- `launch/serial_bridge.launch` 的默认值即部署值：`port=/dev/ttyS0`、`baudrate=921600`、`vel_rate=50.0`、`cmd_vel_timeout=0.2`、`pose_rate=10.0`、`cmd_pose_timeout=0.3`、`reconnect_interval=1.0`。50 Hz 重发 + 0.2 s 超时停车比仿真调参更灵敏，调试时勿随意放宽。
+- 运行用户需在 `dialout` 组。板卡上 `cat` 用户**已加入**该组，直接 `roslaunch` 即可；新部署的机器用 `sudo usermod -aG dialout $USER` 后重新登录。
 - 节点在串口打不开/断开时按 `reconnect_interval`（1.0 s）自动重试，插拔线或下位机复位后无需重启节点；日志里出现 `vehicle online` 说明 `PING`/`PONG` 判活通过。
 - 若临时改用 USB 转串口（如台架联调），设备名会随插拔顺序变化为 `/dev/ttyUSB0` / `/dev/ttyACM0`，此时才需要 udev 固定：
 

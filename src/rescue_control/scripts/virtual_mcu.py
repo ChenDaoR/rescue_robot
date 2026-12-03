@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""虚拟下位机：用一对 PTY 模拟串口另一端的 MCU，按 doc/commu/上位机协议.md 回帧。
+"""虚拟下位机：用一对 PTY 模拟串口另一端的 MCU，按 doc/commu/上位机协议_v2.md 回帧。
 
 没有实车时用来验证 serial_bridge_node：
 
@@ -24,8 +24,11 @@ seq = 0x10
 
 NAMES = {
     0x00: "ACK", 0x01: "CMD_VEL", 0x02: "CMD_VEL_TIME", 0x03: "CMD_MOVE",
-    0x04: "CMD_SERVO", 0x05: "PING", 0xAC: "HOST_ACK", 0xFF: "ESTOP",
+    0x04: "CMD_SERVO", 0x05: "PING", 0x07: "CMD_POSE", 0xAC: "HOST_ACK",
+    0xFF: "ESTOP",
 }
+
+pose_gen = 0  # 场地系模式代号：每收到一帧 CMD_POSE +1，看门狗靠它判断有没有新帧
 
 
 def enc(t, s, payload=b""):
@@ -39,8 +42,30 @@ def send(fd, t, payload=b""):
     os.write(fd, enc(t, seq, payload))
 
 
+def enter_pose_mode(fd):
+    """CMD_POSE 每帧刷新看门狗；300 ms 没有新帧就自停并回 EVENT(3)。"""
+    global pose_gen
+    pose_gen += 1
+    gen = pose_gen
+
+    def watchdog():
+        if pose_gen == gen:
+            send(fd, 0x06, bytes([3, 0]))
+            events.append("CMD_POSE 超时 300 ms：自停并退出场地系模式，回 EVENT(3)")
+
+    threading.Timer(0.3, watchdog).start()
+
+
+def exit_pose_mode():
+    """收到 CMD_VEL / CMD_VEL_TIME / CMD_MOVE / ESTOP 会退出场地系模式（不报 EVENT）。"""
+    global pose_gen
+    pose_gen += 1
+
+
 def handle(fd, t, s, payload):
     rx.append((t, s, payload))
+    if t in (0x01, 0x02, 0x03, 0xFF):               # 退出场地系模式
+        exit_pose_mode()
     if t == 0x05:                                   # PING -> PONG
         uptime = int((time.time() - start) * 1000) & 0xFFFFFFFF
         send(fd, 0x0F, uptime.to_bytes(4, "little"))
@@ -57,6 +82,9 @@ def handle(fd, t, s, payload):
         sp = max(5, min(100, int.from_bytes(payload[4:6], "little")))
         threading.Timer((x * x + y * y) ** 0.5 / sp + 0.05,
                         lambda: send(fd, 0x08, bytes([t, s, 0]))).start()
+    elif t == 0x07:                                 # CMD_POSE
+        send(fd, 0x00, bytes([t, s, 0]))
+        enter_pose_mode(fd)
     elif t == 0x04:                                 # CMD_SERVO
         send(fd, 0x00, bytes([t, s, 0 if payload[0] in (1, 2) else 2]))
     elif t == 0xFF:                                 # ESTOP
@@ -81,10 +109,20 @@ def report():
             int.from_bytes(p[2:4], "little", signed=True),
             int.from_bytes(p[4:6], "little", signed=True),
             vel.count(p), p.hex(" ")))
-    print("其余 %d 帧：" % (len(rx) - len(vel)))
-    for t, s, p in rx:
-        if t != 0x01:
-            print("   %-12s seq=%3d  [%s]" % (NAMES.get(t, "0x%02X" % t), s, p.hex(" ")))
+    pose = [p for t, s, p in rx if t == 0x07]
+    if pose:
+        print("CMD_POSE %d 帧，去重后 %d 种：" % (len(pose), len(set(pose))))
+        for p in sorted(set(pose)):
+            print("   vx_w=%4d vy_w=%4d yaw=%4d wz=%5d  ×%-3d [%s]" % (
+                int.from_bytes(p[0:2], "little", signed=True),
+                int.from_bytes(p[2:4], "little", signed=True),
+                int.from_bytes(p[4:6], "little"),
+                int.from_bytes(p[6:8], "little", signed=True),
+                pose.count(p), p.hex(" ")))
+    rest = [f for f in rx if f[0] not in (0x01, 0x07)]
+    print("其余 %d 帧：" % len(rest))
+    for t, s, p in rest:
+        print("   %-12s seq=%3d  [%s]" % (NAMES.get(t, "0x%02X" % t), s, p.hex(" ")))
     if events:
         print("\n===== 链路事件 =====")
         for e in events:

@@ -7,3 +7,13 @@
 - **人机交互文档** — 操作说明、遥控与上位机交互说明、任务流程等
 
 建议按上述分类建立子目录归档；文件名注明日期或版本，便于追溯。
+
+## 行为树资料
+
+- `BTCPP-4.11-文档离线版/` — BehaviorTree.CPP 4.11 官方文档离线副本（英文原文），入口见其 `README.md`。
+- `btcpp/` — 行为树知识库（索引 + 提炼 + ROS 1 落地约束），查询先看 `btcpp/README.md`。
+
+## 雷达感知资料
+
+- `lidar/` — 雷达侧（板卡 `block_localizer`）交接文档：`HANDOVER.md`（权威接口）、`OPERATION.md`（板上操作）、`README.md`（设计文档，含早期版本）、`README_VIZ.md`（网页可视化）。
+- `lidar/INTERFACE_EXTRACTION.md` — 本方提取稿：三个输出话题、字段、类别语义、使用边界与接入前提。
