@@ -28,6 +28,10 @@ find_package(behaviortree_cpp REQUIRED)
 add_message_files(FILES
   Detection2D.msg
   Detection2DArray.msg
+  BlockDetection.msg
+  BlockDetectionArray.msg
+  FineAlignFeedback.msg
+  FrameGateFeedback.msg
   MoveCommand.msg
   TimedVelCommand.msg
   PoseCommand.msg
@@ -99,7 +103,17 @@ add_executable(decision_node
   src/decision_node.cpp
   src/decision/world_model.cpp
   src/bt_nodes/guards.cpp
+  src/bt_nodes/log.cpp
   src/bt_nodes/motion.cpp
+  src/bt_nodes/servo.cpp
+  src/bt_nodes/servo_set.cpp
+  src/bt_nodes/back_off.cpp
+  src/bt_nodes/select_target.cpp
+  src/bt_nodes/approach_block.cpp
+  src/bt_nodes/fine_align.cpp
+  src/bt_nodes/capture_search.cpp
+  src/bt_nodes/frame_gate_guard.cpp
+  src/bt_nodes/departure.cpp
 )
 set_target_properties(decision_node PROPERTIES
   CXX_STANDARD 17
@@ -170,5 +184,8 @@ catkin_install_python(PROGRAMS
   scripts/virtual_mcu.py
   scripts/decision_sim.py
   scripts/serial_test.py
+  scripts/field_motion_test.py
+  scripts/near_align_node.py
+  scripts/frame_gate_node.py
   DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
 )

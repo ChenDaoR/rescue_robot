@@ -1,0 +1,61 @@
+<?xml version="1.0"?>
+<!--
+  流程一：发车后朝中心区直行，用视觉伺服修正航向，撞散物块后停车。
+
+  方向基准 = 发车时的车体 +x（人工摆位时大致对准场地中心即可）。
+  伺服数据 = /block_perception/blocks_camera 的整堆质心方位；
+             检测超时则退化为直行，不做航向闭环。
+  结束条件 = 里程计直线位移达到 {charge_distance}（不是定时）。
+  依赖 /block_perception/odom_aligned：里程计缺失或超时会直接停车。
+
+  越过近端触发区后执行打散：框降到 145° 中间态 -> 继续前冲 ->
+  原地自转一周 -> 框抬回 135°，用框的侧梁把聚在一起的物块扫开。
+
+  RunOnce 放在流程内部：每个流程天然只执行一次；
+  单独加载本文件测试时也不会反复重跑（树外看门狗仍然生效）。
+-->
+<root BTCPP_format="4">
+  <BehaviorTree ID="ChargeCenter">
+    <RunOnce>
+      <Sequence>
+        <LogMessage name="flow1_start" message="[flow1] charge toward center"/>
+        <!-- 流程零结束、正式冲向物块堆之前，先把框落到打散中间态。
+             这样不再依赖近端触发才降框；触发后仍会再发一次 155°（无动作）。 -->
+        <ServoSet name="precharge_frame" id="{servo_id}"
+                  angle_deg="{scatter_mid_angle_deg}"
+                  settle="{scatter_mid_settle}"/>
+        <VisionServoCharge name="charge"
+                           vx="{cruise_speed}"
+                           distance="{charge_distance}"
+                           odom_timeout="{odom_timeout}"
+                           blocks_timeout="{blocks_timeout}"
+                           servo_gain="{servo_gain}"
+                           servo_max_wz="{servo_max_wz}"
+                           servo_yaw_offset_deg="{servo_yaw_offset_deg}"
+                           range_min="{range_min}"
+                           range_max="{range_max}"
+                           hold_gain="{hold_gain}"
+                           hold_max_wz="{hold_max_wz}"
+                           near_feedback_timeout="{near_feedback_timeout}"
+                           near_lateral_gain="{near_lateral_gain}"
+                           near_max_vy="{near_max_vy}"
+                           near_vy_deadband="{near_vy_deadband}"
+                           near_trigger_dwell="{near_trigger_dwell}"
+                           servo_id="{servo_id}"
+                           scatter_extra_distance="{scatter_extra_distance}"
+                           scatter_speed="{scatter_speed}"
+                           scatter_push_timeout="{scatter_push_timeout}"
+                           scatter_mid_angle_deg="{scatter_mid_angle_deg}"
+                           scatter_mid_settle="{scatter_mid_settle}"
+                           scatter_turn_deg="{scatter_turn_deg}"
+                           scatter_turn_wz="{scatter_turn_wz}"
+                           scatter_turn_dir="{scatter_turn_dir}"
+                           scatter_turn_timeout="{scatter_turn_timeout}"
+                           scatter_rest_angle_deg="{scatter_rest_angle_deg}"
+                           scatter_rest_settle="{scatter_rest_settle}"
+                           spin_yaw_deg="{spin_yaw_deg}"/>
+        <LogMessage name="flow1_done" message="[flow1] charge finished"/>
+      </Sequence>
+    </RunOnce>
+  </BehaviorTree>
+</root>

@@ -1,0 +1,144 @@
+<?xml version="1.0"?>
+<!--
+  流程二：套取物块（宏观框架）。
+
+  接力流程一（撞散物块）之后：
+    1. 舵机保持 135° 常态，倒车到能稳定看到目标的观测位；
+    2. 从远端 blocks_camera 选一个目标，换算成 odom_aligned 地图点；
+    3. 追这个地图点靠近，停在 standoff 距离并对准车头 +x；
+    4. 交给近距校准节点（camera2 原始 YOLO 框）微调，直到 ready_to_enclose；
+    5. 135° 常态直接落到 160° 框住物块（不再经过 90°）。
+
+  近距校准是一个独立节点：decision_node 只消费 FineAlignFeedback，
+  做限幅、超时和停车兜底。替换校准算法不需要改本文件。
+
+  RunOnce 放在流程内部：单独加载本文件也只执行一次。
+-->
+<root BTCPP_format="4">
+  <BehaviorTree ID="CaptureBlocks">
+    <RunOnce>
+      <Sequence>
+        <LogMessage name="flow2_start" message="[flow2] capture blocks"/>
+
+        <!-- 流程一可能以打散结束（已回 135°），也可能因距离保底/中途失败停在 155°。
+             流程二统一先回到 135° 常态，再开始后退找目标。 -->
+        <ServoSet name="flow2_hold" id="{servo_id}"
+                  angle_deg="{scatter_rest_angle_deg}"
+                  settle="{scatter_rest_settle}"/>
+
+        <RetryUntilSuccessful num_attempts="{max_attempts}">
+          <Sequence>
+            <BackOffToView name="backoff"
+                           class_mask="{target_class_mask}"
+                           speed="{backoff_speed}"
+                           max_distance="{backoff_max_distance}"
+                           range_min="{backoff_view_range_min}"
+                           range_max="{backoff_view_range_max}"
+                           lateral_max="{backoff_view_lateral}"
+                           stable_time="{backoff_view_stable}"
+                           segment_distance="{backoff_segment_distance}"
+                           segment_settle="{backoff_segment_settle}"
+                           view_window="{backoff_view_window}"
+                           min_view_hits="{backoff_view_hits}"
+                           odom_timeout="{odom_timeout}"
+                           blocks_timeout="{blocks_timeout}"
+                           unwind_yaw_deg="{spin_yaw_deg}"
+                           unwind_wz="{backoff_unwind_wz}"
+                           unwind_tol_deg="{backoff_unwind_tol_deg}"/>
+
+            <SelectTarget name="select"
+                          class_mask="{target_class_mask}"
+                          min_conf="{target_min_conf}"
+                          range_min="{target_range_min}"
+                          range_max="{target_range_max}"
+                          corridor_deg="{target_corridor_deg}"
+                          isolation_radius="{isolation_radius}"
+                          odom_timeout="{odom_timeout}"
+                          blocks_timeout="{blocks_timeout}"
+                          target_x="{target_x}"
+                          target_y="{target_y}"
+                          target_class="{target_class}"
+                          target_range="{target_range}"
+                          target_bearing_deg="{target_bearing_deg}"
+                          target_conf="{target_conf}"/>
+
+            <ApproachBlock name="approach"
+                           target_x="{target_x}"
+                           target_y="{target_y}"
+                           target_class="{target_class}"
+                           speed="{approach_speed}"
+                           gain="{approach_gain}"
+                           max_wz="{approach_max_wz}"
+                           standoff="{approach_standoff}"
+                           align_tol_deg="{approach_align_tol_deg}"
+                           align_dwell="{approach_align_dwell}"
+                           lock_gate="{lock_gate}"
+                           lock_timeout="{lock_timeout}"
+                           odom_timeout="{odom_timeout}"
+                           blocks_timeout="{blocks_timeout}"
+                           timeout="{approach_timeout}"/>
+
+            <!-- 框内数量判定 + 自适应搜索：合适则直接成功；
+                 两块有缝就微调；不合适就按“后退→降框 145°→前进→
+                 原地自转一周→抬回 135°”打散后重新判定。 -->
+            <AdaptiveCaptureSearch name="capture_search"
+                                   feedback_timeout="{fine_feedback_timeout}"
+                                   wait_timeout="{fine_wait_timeout}"
+                                   odom_timeout="{odom_timeout}"
+                                   servo_id="{servo_id}"
+                                   hold_angle_deg="135.0"
+                                   hold_settle="{capture_hold_settle}"
+                                   micro_speed="{capture_micro_speed}"
+                                   micro_step_distance="{capture_micro_step_distance}"
+                                   micro_max_steps="{capture_micro_max_steps}"
+                                   micro_settle="{capture_micro_settle}"
+                                   suitable_dwell="{capture_suitable_dwell}"
+                                   confirm_min_hits="{capture_confirm_min_hits}"
+                                   backoff_speed="{capture_backoff_speed}"
+                                   backoff_distance="{capture_backoff_distance}"
+                                   backoff_settle="{capture_backoff_settle}"
+                                   push_speed="{capture_push_speed}"
+                                   push_distance="{capture_push_distance}"
+                                   push_settle="{capture_push_settle}"
+                                   scatter_mid_angle_deg="{scatter_mid_angle_deg}"
+                                   scatter_mid_settle="{scatter_mid_settle}"
+                                   scatter_turn_deg="{scatter_turn_deg}"
+                                   scatter_turn_wz="{scatter_turn_wz}"
+                                   scatter_turn_dir="{scatter_turn_dir}"
+                                   scatter_turn_timeout="{scatter_turn_timeout}"
+                                   scatter_rest_angle_deg="{scatter_rest_angle_deg}"
+                                   scatter_rest_settle="{scatter_rest_settle}"
+                                   max_cycles="{capture_max_cycles}"
+                                   timeout="{capture_timeout}"/>
+
+            <FineAlign name="fine_align"
+                       feedback_timeout="{fine_feedback_timeout}"
+                       wait_timeout="{fine_wait_timeout}"
+                       timeout="{fine_timeout}"
+                       vx_max="{fine_vx_max}"
+                       vy_max="{fine_vy_max}"
+                       wz_max="{fine_wz_max}"
+                       min_confidence="{fine_min_confidence}"
+                       stop_settle="{fine_stop_settle}"
+                       odom_timeout="{odom_timeout}"/>
+
+            <!-- 抬框前复核：观察窗口内框口内/压边目标必须始终只有 1 个。
+                 只要出现两块（含检测时隐时现），本节点失败，由外层重试
+                 重新后退找目标，避免一次框住两个物块。 -->
+            <FrameGateGuard name="gate_guard"
+                            feedback_timeout="{fine_feedback_timeout}"
+                            window="{gate_guard_window}"
+                            min_suitable="{gate_guard_min_suitable}"
+                            timeout="{gate_guard_timeout}"/>
+          </Sequence>
+        </RetryUntilSuccessful>
+
+        <!-- 搜索确认框内只有一块目标后才动舵机：135° 常态直接落 160° 框住。 -->
+        <ServoSet name="enclose" id="{servo_id}"
+                  angle_deg="{enclose_angle_deg}" settle="{enclose_settle}"/>
+
+        <LogMessage name="flow2_done" message="[flow2] block enclosed"/>
+      </Sequence>
+    </RunOnce>
+  </BehaviorTree>
+</root>

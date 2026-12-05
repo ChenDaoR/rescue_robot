@@ -1,5 +1,7 @@
 #include <rescue_control/bt_nodes/guards.h>
 
+#include <ros/ros.h>
+
 namespace rescue_control
 {
 
@@ -50,6 +52,16 @@ BT::NodeStatus FieldStatusKnown::tick()
 {
   return world_->fieldKnown() ? BT::NodeStatus::SUCCESS
                               : BT::NodeStatus::FAILURE;
+}
+
+BT::NodeStatus IdleAction::tick()
+{
+  if (!logged_)
+  {
+    logged_ = true;
+    ROS_INFO("[Idle:%s] no active flow, standing by", name().c_str());
+  }
+  return BT::NodeStatus::SUCCESS;
 }
 
 }  // namespace rescue_control
