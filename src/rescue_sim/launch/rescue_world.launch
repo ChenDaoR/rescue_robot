@@ -1,0 +1,13 @@
+<launch>
+  <!-- 启动智能救援赛场仿真：roslaunch rescue_sim rescue_world.launch -->
+  <arg name="world" default="$(find rescue_sim)/worlds/rescue_field.world"/>
+  <arg name="paused" default="false"/>
+  <arg name="gui" default="true"/>
+
+  <include file="$(find gazebo_ros)/launch/empty_world.launch">
+    <arg name="world_name" value="$(arg world)"/>
+    <arg name="paused" value="$(arg paused)"/>
+    <arg name="gui" value="$(arg gui)"/>
+    <arg name="use_sim_time" value="true"/>
+  </include>
+</launch>

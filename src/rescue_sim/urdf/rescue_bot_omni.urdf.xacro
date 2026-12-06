@@ -1,0 +1,139 @@
+<?xml version="1.0"?>
+<!--
+  rescue_bot_omni: 三轮全向底盘（T1）
+
+  坐标系（契约 §2）：
+    base_footprint（地面投影） -> base_link（机身中心）
+    base_link -> wheel_1..3_link（continuous 关节，原点在轮心）
+
+  三轮布局（契约 §4.3）：θ = 0° / 120° / 240°，从 +x 逆时针；
+  轮轴沿径向，驱动方向沿切向 t_i = (-sinθ_i, cosθ_i)。
+  正关节速度 = 沿 +t_i 滚动（与契约符号表一致），因此关节轴取 +z_local，
+  且 link 的局部 z 指向轮轴内侧、局部 y 指向切向。
+
+  视觉/碰撞暂用简化几何占位；sw2urdf 导出网格后只需替换 visual，
+  collision 保持简化盒/圆柱。摩擦与惯性参数见 config/robot.yaml（TBD）。
+-->
+<robot name="rescue_bot_omni" xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <xacro:property name="cfg" value="${load_yaml('$(find rescue_sim)/config/robot.yaml')}"/>
+  <xacro:property name="omni" value="${cfg['omni']}"/>
+  <xacro:property name="chassis" value="${cfg['chassis']}"/>
+
+  <xacro:property name="R" value="${omni['wheel_radius']}"/>
+  <xacro:property name="L" value="${omni['wheel_ring_radius']}"/>
+  <xacro:property name="wheel_width" value="${omni['wheel_width']}"/>
+  <xacro:property name="wheel_mass" value="${omni['wheel_mass']}"/>
+  <!-- 轮心在 base_link 系下的 z：轮心离地 R，base_link 离地 base_link_height -->
+  <xacro:property name="wheel_z" value="${R - chassis['base_link_height']}"/>
+  <!-- 圆柱绕轴转动惯量：Izz = mR²/2，Ixx = Iyy = m(3R²+h²)/12 -->
+  <xacro:property name="wheel_izz" value="${0.5 * wheel_mass * R * R}"/>
+  <xacro:property name="wheel_ixx"
+                  value="${wheel_mass * (3 * R * R + wheel_width * wheel_width) / 12.0}"/>
+
+  <xacro:property name="ch_izz" value="${0.5 * chassis['mass'] * chassis['radius'] * chassis['radius']}"/>
+  <xacro:property name="ch_ixx"
+                  value="${chassis['mass'] * (3 * chassis['radius'] * chassis['radius'] + chassis['height'] * chassis['height']) / 12.0}"/>
+
+  <!-- ================= 机身 ================= -->
+  <link name="base_footprint"/>
+
+  <joint name="base_joint" type="fixed">
+    <parent link="base_footprint"/>
+    <child link="base_link"/>
+    <origin xyz="0 0 ${chassis['base_link_height']}" rpy="0 0 0"/>
+  </joint>
+
+  <!-- KDL 不支持 root link 带惯性，base_footprint 作为无惯性根节点 -->
+
+  <link name="base_link">
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><cylinder radius="${chassis['radius']}" length="${chassis['height']}"/></geometry>
+      <material name="body_blue"><color rgba="0.10 0.30 0.80 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><cylinder radius="${chassis['radius']}" length="${chassis['height']}"/></geometry>
+    </collision>
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="${chassis['mass']}"/>
+      <inertia ixx="${ch_ixx}" ixy="0" ixz="0"
+               iyy="${ch_ixx}" iyz="0" izz="${ch_izz}"/>
+    </inertial>
+  </link>
+
+  <gazebo reference="base_link">
+    <material>Gazebo/Blue</material>
+  </gazebo>
+
+  <!-- ================= 单个全向轮 =================
+       index: 1/2/3；theta_deg: 安装方位角，来自 robot.yaml
+       关节轴 = link 局部 +z = 轮轴（径向内侧）：
+         正关节速度 -> 轮心沿 +t_i 前进，匹配契约 §4.3 的符号约定。
+
+       摩擦近似（注意方向选择，勿随手改回"fdir1 指向切向"）：
+         轮子绕轴自转时，局部 z 不变，而局部 y（切向）会随之转动。
+         把 fdir1 放在轮轴方向（局部 z），ODE 由接触法向与 fdir1 导出的
+         第二摩擦方向恒为切向；若 fdir1 取切向，摩擦椭圆会随轮子自转
+         旋转，抓地力呈周期性失效。
+         mu1（沿 fdir1，轮轴/被动滚子方向）= mu_lateral（低）
+         mu2（垂直 fdir1，切向/驱动方向）= mu_drive（高）
+  -->
+  <xacro:macro name="omni_wheel" params="index theta_deg">
+    <xacro:property name="theta" value="${theta_deg * pi / 180.0}"/>
+
+    <joint name="wheel_${index}_joint" type="continuous">
+      <parent link="base_link"/>
+      <child link="wheel_${index}_link"/>
+      <origin xyz="${L * cos(theta)} ${L * sin(theta)} ${wheel_z}"
+              rpy="0 ${-pi / 2} ${theta}"/>
+      <axis xyz="0 0 1"/>
+      <limit effort="${omni['max_wheel_effort']}" velocity="${omni['max_wheel_velocity']}"/>
+      <dynamics damping="${omni['wheel_damping']}" friction="${omni['wheel_friction']}"/>
+    </joint>
+
+    <link name="wheel_${index}_link">
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><cylinder radius="${R}" length="${wheel_width}"/></geometry>
+        <material name="wheel_dark_${index}"><color rgba="0.10 0.10 0.10 1"/></material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><cylinder radius="${R}" length="${wheel_width}"/></geometry>
+      </collision>
+      <inertial>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <mass value="${wheel_mass}"/>
+        <inertia ixx="${wheel_ixx}" ixy="0" ixz="0"
+                 iyy="${wheel_ixx}" iyz="0" izz="${wheel_izz}"/>
+      </inertial>
+    </link>
+
+    <gazebo reference="wheel_${index}_link">
+      <material>Gazebo/DarkGrey</material>
+      <mu1>${omni['mu_lateral']}</mu1>
+      <mu2>${omni['mu_drive']}</mu2>
+      <fdir1>0 0 1</fdir1>
+    </gazebo>
+
+    <!-- T2: ros_control 速度接口。mechanicalReduction 为占位（TBD，减速比） -->
+    <transmission name="wheel_${index}_transmission">
+      <type>transmission_interface/SimpleTransmission</type>
+      <joint name="wheel_${index}_joint">
+        <hardwareInterface>hardware_interface/VelocityJointInterface</hardwareInterface>
+      </joint>
+      <actuator name="wheel_${index}_motor">
+        <hardwareInterface>hardware_interface/VelocityJointInterface</hardwareInterface>
+        <mechanicalReduction>1</mechanicalReduction>
+      </actuator>
+    </transmission>
+  </xacro:macro>
+
+  <xacro:omni_wheel index="1" theta_deg="${omni['wheel_angles_deg'][0]}"/>
+  <xacro:omni_wheel index="2" theta_deg="${omni['wheel_angles_deg'][1]}"/>
+  <xacro:omni_wheel index="3" theta_deg="${omni['wheel_angles_deg'][2]}"/>
+
+</robot>

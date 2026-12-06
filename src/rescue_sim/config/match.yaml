@@ -1,0 +1,30 @@
+points:
+  supply: 5
+  core: 10
+  injured: 15
+
+penalties:
+  wrong_area: -10
+  robot_in_opponent_zone: -5
+  out_of_field:
+    supply: -5
+    core: -10
+    injured: -15
+    hazard: 0
+
+match:
+  duration: 180.0
+  debounce_sec: 0.5
+  robot_zone_debounce: 0.3
+  stale_state_timeout: 1.0
+  tick_rate: 10.0
+  clamp_score_at_zero: true
+  all_targets_rule: rescue_only    # supply+core+injured，不含 hazard
+  auto_return:
+    scored_ejected: true           # 已得分被撞出 -> 放回原安全区
+    wrong_area: true               # 放错 -> 放回中心区
+    out_of_field: true             # 出界 -> 放回中心区
+  output_dir: ~/.ros/rescue_referee
+
+robot:
+  model_name: rescue_bot

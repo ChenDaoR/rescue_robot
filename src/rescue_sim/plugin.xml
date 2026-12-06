@@ -1,0 +1,15 @@
+<library path="src">
+  <class name="RescueReferee"
+         type="rescue_sim.rqt_referee.RefereePlugin"
+         base_class_type="rqt_gui_py::Plugin">
+    <description>智能救援仿真裁判与环境动态控制面板</description>
+    <qtgui>
+      <group>
+        <label>Rescue</label>
+      </group>
+      <label>Rescue Referee</label>
+      <icon type="theme">applications-system</icon>
+      <statustip>比赛状态、计分、事件日志与环境动态控制</statustip>
+    </qtgui>
+  </class>
+</library>

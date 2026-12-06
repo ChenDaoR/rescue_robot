@@ -1,0 +1,24 @@
+# 机器人参数单一来源（T4）。
+# 当前全部为占位值（TBD），机械组/固件给出实测数据后替换；
+# 改动后需重跑 T4 一致性测试与 T1 验收。
+# 由 urdf/rescue_bot_omni.urdf.xacro 通过 xacro 的 load_yaml 读取。
+
+omni:
+  wheel_radius: 0.035            # R, m（CAD 实测：70mm 全向轮）
+  wheel_ring_radius: 0.112       # L, m（CAD 实测：中心到轮滚动线）
+  wheel_width: 0.035             # 轮宽, m（CAD 实测）
+  wheel_angles_deg: [-60.6, 180.0, 60.6]   # θ_i，从 +x 逆时针（CAD 实测）
+  wheel_sign: [1, 1, 1]         # 电机/编码器方向修正, TBD（装配标定；仅契约 B 使用，不进 URDF）
+  wheel_mass: 0.095              # kg（CAD 实测：单轮 + 电机）
+  max_wheel_velocity: 20.0      # rad/s, TBD（固件/电气）
+  max_wheel_effort: 2.0         # N·m, TBD（固件/电气）
+  wheel_damping: 0.05           # 关节阻尼，暂定
+  wheel_friction: 0.0           # 关节静摩擦，暂定
+  mu_drive: 1.0                 # Gazebo 切向（驱动）摩擦，暂定，需标定
+  mu_lateral: 0.05              # Gazebo 轮轴（被动滚子）方向摩擦，暂定，需标定
+
+chassis:
+  radius: 0.11                  # m（CAD 实测：底盘外接圆半径约 110mm）
+  height: 0.13                  # m（CAD 实测：底盘高度 130mm）
+  mass: 0.4                     # kg（CAD 实测：底盘 + 支架，不含轮子）
+  base_link_height: 0.085       # base_link 离地高度, m（= R + 余量，CAD 实测轮底离底盘底部 20mm）

@@ -1,0 +1,20 @@
+<launch>
+  <arg name="team" default="red"/>
+  <arg name="start_zone" default="1"/>
+  <arg name="gui" default="true"/>
+  <arg name="paused" default="false"/>
+  <arg name="seed" default="0"/>
+  <arg name="duration" default="180.0"/>
+  <arg name="auto_start" default="false"/>
+
+  <include file="$(find rescue_sim)/launch/arena.launch">
+    <arg name="team" value="$(arg team)"/>
+    <arg name="start_zone" value="$(arg start_zone)"/>
+    <arg name="gui" value="$(arg gui)"/>
+    <arg name="paused" value="$(arg paused)"/>
+    <arg name="seed" value="$(arg seed)"/>
+    <arg name="duration" value="$(arg duration)"/>
+    <arg name="auto_start" value="$(arg auto_start)"/>
+  </include>
+  <include file="$(find rescue_sim)/launch/rqt.launch"/>
+</launch>

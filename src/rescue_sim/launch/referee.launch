@@ -1,0 +1,29 @@
+<launch>
+  <!-- 只启动环境控制与裁判逻辑，假设 Gazebo 已在运行 -->
+  <arg name="team" default="red"/>
+  <arg name="start_zone" default="1"/>
+  <arg name="duration" default="180.0"/>
+  <arg name="auto_start" default="false"/>
+  <arg name="spawn_on_start" default="false"/>
+
+  <node pkg="rescue_sim" type="env_controller" name="env_controller" output="screen">
+    <param name="models_config" value="$(find rescue_sim)/config/models.yaml"/>
+    <param name="scene_config" value="$(find rescue_sim)/config/scene.yaml"/>
+    <param name="field_config" value="$(find rescue_sim)/config/field_zones.yaml"/>
+    <param name="spawn_on_start" value="$(arg spawn_on_start)"/>
+    <param name="start_zone" value="$(arg start_zone)"/>
+    <param name="robot_name" value="rescue_bot"/>
+    <param name="initial_paused" value="false"/>
+  </node>
+
+  <node pkg="rescue_sim" type="referee_node" name="referee" output="screen">
+    <param name="team" value="$(arg team)"/>
+    <param name="start_zone" value="$(arg start_zone)"/>
+    <param name="duration" value="$(arg duration)"/>
+    <param name="auto_start" value="$(arg auto_start)"/>
+    <param name="model_states_topic" value="/gazebo/model_states"/>
+    <param name="field_config" value="$(find rescue_sim)/config/field_zones.yaml"/>
+    <param name="match_config" value="$(find rescue_sim)/config/match.yaml"/>
+    <param name="models_config" value="$(find rescue_sim)/config/models.yaml"/>
+  </node>
+</launch>

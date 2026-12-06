@@ -1,0 +1,22 @@
+# catkin 工作空间构建产物
+build/
+devel/
+install/
+logs/
+.catkin_tools/
+
+# Python
+__pycache__/
+*.py[cod]
+
+# 编辑器与系统文件
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
+*:Zone.Identifier
+
+# 参考资料与模型二进制不入库（如 doc/yolo 下的 SDK 手册、.rknn 模型）
+*.pdf
+*.rknn

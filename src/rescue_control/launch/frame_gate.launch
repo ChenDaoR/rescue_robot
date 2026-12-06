@@ -1,0 +1,90 @@
+<launch>
+  <!-- 近端框口判定：135° 时套取框在 camera2 图像中的开口多边形。
+       框口按“底部开放”处理，只判上边/左边/右边；用 bbox_scale 缩放后的
+       bbox 上边两个角判定。输出 FrameGateFeedback。
+
+       标定：空框、舵机 135°，看 /camera2/debug_image，读框口四角的像素坐标，
+       分别除以 image_width / image_height 得到归一化坐标，填入 frame_u1..frame_v4，
+       再把 frame_calibrated 置 true。
+       手调：先调 bbox_scale（框太大/太严就调小），再用 safe_margin/risk_extra
+       调“keep 块”和“第二块”的非对称边界；详见 doc/rescue/bt_manual_test.md。 -->
+  <arg name="detections_topic" default="/camera2/detections"/>
+  <arg name="feedback_topic" default="/decision/frame_gate_feedback"/>
+  <arg name="target_class_mask" default="1"/>       <!-- bit0 material -->
+  <arg name="danger_class_mask" default="2"/>       <!-- bit1 danger -->
+  <arg name="min_score" default="0.4"/>
+
+  <arg name="frame_calibrated" default="true"/>    <!-- 标定完成后置 true -->
+  <!-- 占位默认值，必须实测替换；顺时针四角（图像坐标，v 向下）。 -->
+  <arg name="frame_u1" default="0.184"/>
+  <arg name="frame_v1" default="0.478"/>
+  <arg name="frame_u2" default="0.848"/>
+  <arg name="frame_v2" default="0.465"/>
+  <arg name="frame_u3" default="0.920"/>
+  <arg name="frame_v3" default="1"/>
+  <arg name="frame_u4" default="0.113"/>
+  <arg name="frame_v4" default="1"/>
+
+  <arg name="inside_margin" default="0.015"/>       <!-- 已弃用：保留兼容，节点不再使用 -->
+  <arg name="single_w" default="0.45"/>             <!-- 单块归一化宽度，用于间隙阈值 -->
+  <arg name="min_gap_ratio" default="0.5"/>         <!-- 两块的缝 >= 该值×single_w 才微调 -->
+
+  <!-- 开放底边判定：只判上边/左边/右边，用缩放后的 bbox 上边两个角。
+       bbox_scale 以底边中点为锚收缩，收掉 YOLO 框偏大的部分。
+       safe_margin 向内收（判断“这一块稳稳可套”）；
+       risk_extra 向外扩（判断“别的块会不会被一起套”）。 -->
+  <arg name="bbox_scale" default="0.80"/>
+  <arg name="safe_margin" default="0.0"/>
+  <arg name="risk_extra" default="0.01"/>
+
+  <!-- 只在 135° 常态下判定；打散 155° 时 gate 发布 valid=false。 -->
+  <arg name="servo_cmd_topic" default="/decision/cmd_servo"/>
+  <arg name="servo_id" default="2"/>
+  <arg name="valid_angle_deg" default="135.0"/>
+  <arg name="angle_tol_deg" default="4.0"/>
+  <arg name="servo_valid_delay" default="0.2"/>
+
+  <!-- 图像误差 -> 车体微调方向的映射，沿用近端校准的标定。 -->
+  <arg name="k_vx_u" default="0.0"/>
+  <arg name="k_vx_v" default="-0.75"/>
+  <arg name="k_vy_u" default="-0.5"/>
+  <arg name="k_vy_v" default="0.0"/>
+
+  <arg name="lost_timeout" default="0.7"/>
+  <arg name="publish_rate" default="20.0"/>
+
+  <node pkg="rescue_control" type="frame_gate_node.py" name="frame_gate_node"
+        output="screen">
+    <param name="detections_topic" value="$(arg detections_topic)"/>
+    <param name="feedback_topic" value="$(arg feedback_topic)"/>
+    <param name="target_class_mask" value="$(arg target_class_mask)"/>
+    <param name="danger_class_mask" value="$(arg danger_class_mask)"/>
+    <param name="min_score" value="$(arg min_score)"/>
+    <param name="frame_calibrated" value="$(arg frame_calibrated)"/>
+    <param name="frame_u1" value="$(arg frame_u1)"/>
+    <param name="frame_v1" value="$(arg frame_v1)"/>
+    <param name="frame_u2" value="$(arg frame_u2)"/>
+    <param name="frame_v2" value="$(arg frame_v2)"/>
+    <param name="frame_u3" value="$(arg frame_u3)"/>
+    <param name="frame_v3" value="$(arg frame_v3)"/>
+    <param name="frame_u4" value="$(arg frame_u4)"/>
+    <param name="frame_v4" value="$(arg frame_v4)"/>
+    <param name="inside_margin" value="$(arg inside_margin)"/>
+    <param name="single_w" value="$(arg single_w)"/>
+    <param name="min_gap_ratio" value="$(arg min_gap_ratio)"/>
+    <param name="bbox_scale" value="$(arg bbox_scale)"/>
+    <param name="safe_margin" value="$(arg safe_margin)"/>
+    <param name="risk_extra" value="$(arg risk_extra)"/>
+    <param name="servo_cmd_topic" value="$(arg servo_cmd_topic)"/>
+    <param name="servo_id" value="$(arg servo_id)"/>
+    <param name="valid_angle_deg" value="$(arg valid_angle_deg)"/>
+    <param name="angle_tol_deg" value="$(arg angle_tol_deg)"/>
+    <param name="servo_valid_delay" value="$(arg servo_valid_delay)"/>
+    <param name="k_vx_u" value="$(arg k_vx_u)"/>
+    <param name="k_vx_v" value="$(arg k_vx_v)"/>
+    <param name="k_vy_u" value="$(arg k_vy_u)"/>
+    <param name="k_vy_v" value="$(arg k_vy_v)"/>
+    <param name="lost_timeout" value="$(arg lost_timeout)"/>
+    <param name="publish_rate" value="$(arg publish_rate)"/>
+  </node>
+</launch>

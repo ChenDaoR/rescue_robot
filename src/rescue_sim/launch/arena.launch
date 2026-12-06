@@ -1,0 +1,58 @@
+<launch>
+  <!-- 完整仿真：静态场地 + 动态目标/减速带 + 机器人 + 裁判 + 环境控制
+       用法: roslaunch rescue_sim arena.launch [team:=red] [start_zone:=1] [gui:=false] -->
+  <arg name="team" default="red"/>
+  <arg name="start_zone" default="1"/>
+  <arg name="gui" default="true"/>
+  <arg name="paused" default="false"/>
+  <arg name="seed" default="0"/>
+  <arg name="duration" default="180.0"/>
+  <arg name="auto_start" default="false"/>
+  <arg name="spawn_robot" default="true"/>
+  <arg name="spawn_scene_on_start" default="true"/>
+  <arg name="throttle_hz" default="20.0"/>
+
+  <param name="robot_description"
+         textfile="$(find rescue_sim)/urdf/rescue_bot.urdf"/>
+
+  <include file="$(find rescue_sim)/launch/rescue_world.launch">
+    <arg name="gui" value="$(arg gui)"/>
+    <arg name="paused" value="$(arg paused)"/>
+  </include>
+
+  <!-- 1 kHz 的 model_states 降到 20 Hz，保护 Python 裁判节点 -->
+  <node pkg="topic_tools" type="throttle" name="model_states_throttle"
+        args="messages /gazebo/model_states $(arg throttle_hz) /referee/model_states"/>
+
+  <node pkg="rescue_sim" type="env_controller" name="env_controller" output="screen">
+    <param name="models_config" value="$(find rescue_sim)/config/models.yaml"/>
+    <param name="scene_config" value="$(find rescue_sim)/config/scene.yaml"/>
+    <param name="field_config" value="$(find rescue_sim)/config/field_zones.yaml"/>
+    <param name="spawn_on_start" value="$(arg spawn_scene_on_start)"/>
+    <param name="default_seed" value="$(arg seed)"/>
+    <param name="start_zone" value="$(arg start_zone)"/>
+    <param name="robot_name" value="rescue_bot"/>
+    <param name="initial_paused" value="$(arg paused)"/>
+  </node>
+
+  <node if="$(arg spawn_robot)" pkg="rescue_sim" type="spawn_robot"
+        name="spawn_rescue_bot" output="screen">
+    <param name="field_config" value="$(find rescue_sim)/config/field_zones.yaml"/>
+    <param name="start_zone" value="$(arg start_zone)"/>
+    <param name="model_name" value="rescue_bot"/>
+  </node>
+
+  <node pkg="robot_state_publisher" type="robot_state_publisher"
+        name="robot_state_publisher"/>
+
+  <node pkg="rescue_sim" type="referee_node" name="referee" output="screen">
+    <param name="team" value="$(arg team)"/>
+    <param name="start_zone" value="$(arg start_zone)"/>
+    <param name="duration" value="$(arg duration)"/>
+    <param name="auto_start" value="$(arg auto_start)"/>
+    <param name="model_states_topic" value="/referee/model_states"/>
+    <param name="field_config" value="$(find rescue_sim)/config/field_zones.yaml"/>
+    <param name="match_config" value="$(find rescue_sim)/config/match.yaml"/>
+    <param name="models_config" value="$(find rescue_sim)/config/models.yaml"/>
+  </node>
+</launch>

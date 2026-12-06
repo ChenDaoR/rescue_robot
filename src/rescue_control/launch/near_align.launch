@@ -1,0 +1,70 @@
+<launch>
+  <!-- 近距校准节点：camera2（近处俯视）原始 YOLO 框 -> FineAlignFeedback。
+       不依赖近端相机外参：在归一化图像坐标里把目标框锚点调到“框内区域”中心。
+       替换本节点即可替换校准算法，decision_node 的 FineAlign 节点不用改。 -->
+  <arg name="detections_topic" default="/camera2/detections"/>
+  <arg name="feedback_topic" default="/decision/fine_align_feedback"/>
+  <arg name="enable_frame_gate" default="true"/>  <!-- 同时拉起框口数量判定节点 -->
+
+  <arg name="target_class_mask" default="1"/>     <!-- bit class_id；1=material -->
+  <arg name="forbid_class_mask" default="2"/>     <!-- 默认禁止 danger 在框内 -->
+  <arg name="min_score" default="0.4"/>
+  <arg name="u_center" default="0.5"/>            <!-- 框内目标区域中心，归一化 -->
+  <arg name="v_center" default="0.77"/>
+  <arg name="u_tol" default="0.2"/>              <!-- 区域半宽/半高，归一化 -->
+  <arg name="v_tol" default="0.04"/>
+  <arg name="trigger_u_tol" default="0.5"/>     <!-- flow1 打散触发区，比 ready 区宽 -->
+  <arg name="trigger_v_tol" default="0.25"/>
+  <arg name="ready_dwell" default="0.3"/>         <!-- s，稳定在区域内的时间 -->
+  <arg name="require_single" default="true"/>     <!-- 框内只允许一个目标块 -->
+  <arg name="use_bottom_center" default="false"/> <!-- true 用框底边中心作锚点 -->
+
+  <!-- 归一化图像误差 -> 车体速度。默认对角项，相机装斜时填非对角项。 -->
+  <arg name="k_vx_u" default="0.0"/>
+  <arg name="k_vx_v" default="-0.75"/>
+  <arg name="k_vy_u" default="-0.5"/>
+  <arg name="k_vy_v" default="0.0"/>
+  <arg name="vx_max" default="0.5"/>             <!-- m/s -->
+  <arg name="vy_max" default="0.5"/>             <!-- m/s -->
+  <arg name="wz_max" default="0.3"/>              <!-- rad/s -->
+  <arg name="deadband_u" default="0.01"/>
+  <arg name="deadband_v" default="0.01"/>
+
+  <arg name="assoc_gate" default="0.25"/>         <!-- 归一化距离，跨帧关联 -->
+  <arg name="lost_timeout" default="0.7"/>        <!-- s，目标丢失超时 -->
+  <arg name="publish_rate" default="20.0"/>       <!-- Hz -->
+
+  <node pkg="rescue_control" type="near_align_node.py" name="near_align"
+        output="screen">
+    <param name="detections_topic" value="$(arg detections_topic)"/>
+    <param name="feedback_topic" value="$(arg feedback_topic)"/>
+    <param name="target_class_mask" value="$(arg target_class_mask)"/>
+    <param name="forbid_class_mask" value="$(arg forbid_class_mask)"/>
+    <param name="min_score" value="$(arg min_score)"/>
+    <param name="u_center" value="$(arg u_center)"/>
+    <param name="v_center" value="$(arg v_center)"/>
+    <param name="u_tol" value="$(arg u_tol)"/>
+    <param name="v_tol" value="$(arg v_tol)"/>
+    <param name="trigger_u_tol" value="$(arg trigger_u_tol)"/>
+    <param name="trigger_v_tol" value="$(arg trigger_v_tol)"/>
+    <param name="ready_dwell" value="$(arg ready_dwell)"/>
+    <param name="require_single" value="$(arg require_single)"/>
+    <param name="use_bottom_center" value="$(arg use_bottom_center)"/>
+    <param name="k_vx_u" value="$(arg k_vx_u)"/>
+    <param name="k_vx_v" value="$(arg k_vx_v)"/>
+    <param name="k_vy_u" value="$(arg k_vy_u)"/>
+    <param name="k_vy_v" value="$(arg k_vy_v)"/>
+    <param name="vx_max" value="$(arg vx_max)"/>
+    <param name="vy_max" value="$(arg vy_max)"/>
+    <param name="wz_max" value="$(arg wz_max)"/>
+    <param name="deadband_u" value="$(arg deadband_u)"/>
+    <param name="deadband_v" value="$(arg deadband_v)"/>
+    <param name="assoc_gate" value="$(arg assoc_gate)"/>
+    <param name="lost_timeout" value="$(arg lost_timeout)"/>
+    <param name="publish_rate" value="$(arg publish_rate)"/>
+  </node>
+
+  <group if="$(arg enable_frame_gate)">
+    <include file="$(find rescue_control)/launch/frame_gate.launch"/>
+  </group>
+</launch>

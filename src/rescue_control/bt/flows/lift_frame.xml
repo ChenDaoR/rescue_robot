@@ -1,0 +1,20 @@
+<?xml version="1.0"?>
+<!--
+  预备状态：发车后先把方框抬起来。
+  标定值：2 号舵机，抬起 90°（常态 135°，放下框住 160°）。
+  RunOnce 在流程内部：抬框只做一次；单独加载本文件也可测试。
+-->
+<root BTCPP_format="4">
+  <BehaviorTree ID="LiftFrame">
+    <RunOnce>
+      <Sequence>
+        <LogMessage name="lift_start" message="[lift] raise frame"/>
+        <ServoSet name="lift"
+                  id="{servo_id}"
+                  angle_deg="{lift_angle_deg}"
+                  settle="{lift_settle}"/>
+        <LogMessage name="lift_done" message="[lift] frame raised"/>
+      </Sequence>
+    </RunOnce>
+  </BehaviorTree>
+</root>

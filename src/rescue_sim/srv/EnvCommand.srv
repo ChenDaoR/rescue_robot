@@ -1,0 +1,15 @@
+string command           # spawn|delete|move|delete_group|
+                         # reset_scene|randomize_targets|
+                         # remove_obstacles|restore_obstacles|pause|resume
+string model_name        # 空则自动生成
+string model_type        # models.yaml 中的模板 id，例如 target_supply / speed_bump
+string group             # targets|speed_bumps|obstacles|extras
+geometry_msgs/Pose pose  # spawn/move 的目标位姿
+int32 count              # spawn/randomize 数量，0 表示用配置
+string params_json       # 额外参数，如 {"seed":7,"region":"center","respawn_robot":true}
+---
+bool success
+string message
+string[] affected_models
+uint32 scene_epoch
+uint32 catalog_revision

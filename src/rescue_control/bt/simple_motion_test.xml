@@ -1,0 +1,23 @@
+<?xml version="1.0"?>
+<!--
+  实机简单动作测试：前进 3 s → 原地旋转 3 s → 待机。
+  改速度/时长只改这里的 vx / wz / duration，不需要重新编译。
+  只执行一次；要重跑请重启 decision_node。
+-->
+<root BTCPP_format="4">
+  <BehaviorTree ID="MainTree">
+    <ReactiveSequence>
+      <VehicleOnline/>
+      <HostControlActive/>
+      <NotEmergedStop/>
+      <FieldStatusKnown/>
+      <RunOnce>
+        <Sequence>
+          <CmdVelFor name="forward" vx="0.10" wz="0.0" duration="3.0"/>
+          <CmdVelFor name="rotate"  vx="0.0"  wz="0.30" duration="3.0"/>
+          <Idle/>
+        </Sequence>
+      </RunOnce>
+    </ReactiveSequence>
+  </BehaviorTree>
+</root>

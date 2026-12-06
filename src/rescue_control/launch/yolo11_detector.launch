@@ -1,0 +1,41 @@
+<launch>
+  <!-- 双路相机 YOLO11 RKNN 检测节点。
+       订阅 <camera>/image_raw，发布 <camera>/detections（rescue_control/Detection2DArray）。
+       模型不放仓库：默认从 /opt/models/ 读取。 -->
+  <arg name="model_path"      default="/opt/models/best_rk3588_i8.rknn"/>
+  <arg name="label_path"      default="$(find rescue_control)/config/rescue_labels.txt"/>
+  <arg name="conf_threshold"  default="0.8"/>
+  <arg name="nms_threshold"   default="0.45"/>
+  <!-- 逐路开启后额外发布画了框的图像 <camera>/debug_image，调试用 -->
+  <arg name="camera1_publish_debug_image" default="false"/>
+  <arg name="camera2_publish_debug_image" default="false"/>
+
+  <arg name="camera1_image_topic"     default="/camera1/image_raw"/>
+  <arg name="camera1_detection_topic" default="/camera1/detections"/>
+  <arg name="camera1_debug_topic"     default="/camera1/debug_image"/>
+  <arg name="camera2_enabled"         default="true"/>
+  <arg name="camera2_image_topic"     default="/camera2/image_raw"/>
+  <arg name="camera2_detection_topic" default="/camera2/detections"/>
+  <arg name="camera2_debug_topic"     default="/camera2/debug_image"/>
+
+  <node pkg="rescue_control" type="yolo11_detector" name="yolo11_detector"
+        output="screen">
+    <param name="model_path"     value="$(arg model_path)"/>
+    <param name="label_path"     value="$(arg label_path)"/>
+    <param name="conf_threshold" value="$(arg conf_threshold)"/>
+    <param name="nms_threshold"  value="$(arg nms_threshold)"/>
+
+    <param name="camera1/name"            value="camera1"/>
+    <param name="camera1/image_topic"     value="$(arg camera1_image_topic)"/>
+    <param name="camera1/detection_topic" value="$(arg camera1_detection_topic)"/>
+    <param name="camera1/debug_topic"     value="$(arg camera1_debug_topic)"/>
+    <param name="camera1/publish_debug_image" value="$(arg camera1_publish_debug_image)"/>
+
+    <param name="camera2/enabled"         value="$(arg camera2_enabled)"/>
+    <param name="camera2/name"            value="camera2"/>
+    <param name="camera2/image_topic"     value="$(arg camera2_image_topic)"/>
+    <param name="camera2/detection_topic" value="$(arg camera2_detection_topic)"/>
+    <param name="camera2/debug_topic"     value="$(arg camera2_debug_topic)"/>
+    <param name="camera2/publish_debug_image" value="$(arg camera2_publish_debug_image)"/>
+  </node>
+</launch>

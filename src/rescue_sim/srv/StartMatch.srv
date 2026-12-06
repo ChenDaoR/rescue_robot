@@ -1,0 +1,10 @@
+string team              # red|blue
+int32 start_zone         # 1..4
+float64 duration         # <=0 用配置默认 180
+int32 random_seed        # -1 表示随机
+bool reset_scene
+bool auto_start
+---
+bool success
+string message
+uint32 scene_epoch

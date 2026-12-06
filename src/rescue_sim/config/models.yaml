@@ -1,0 +1,33 @@
+# SDF 模板目录：model_type 与 rescue_sim/models/<dir>/model.sdf 对应。
+# default_z 用于调用方未给 z 时；spawn 时仍以调用方 pose 为准。
+templates:
+  target_supply:
+    dir: target_supply
+    group: targets
+    static: false
+    default_z: 0.026
+  target_core:
+    dir: target_core
+    group: targets
+    static: false
+    default_z: 0.006
+  target_injured:
+    dir: target_injured
+    group: targets
+    static: false
+    default_z: 0.026
+  target_hazard:
+    dir: target_hazard
+    group: targets
+    static: false
+    default_z: 0.026
+  speed_bump:
+    dir: speed_bump
+    group: speed_bumps
+    static: true
+    default_z: 0.009
+  obstacle_cube:
+    dir: obstacle_cube
+    group: obstacles
+    static: true
+    default_z: 0.05
