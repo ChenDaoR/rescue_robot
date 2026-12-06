@@ -1,0 +1,49 @@
+<?xml version="1.0"?>
+<!--
+  自适应套取搜索单节点测试树：只执行一次 AdaptiveCaptureSearch。
+  需要先启动 frame_gate_node（frame_gate.launch）提供 FrameGateFeedback。
+
+  启动：
+    roslaunch rescue_control decision.launch \
+      tree_file:=$(rospack find rescue_control)/bt/capture_search_test.xml
+-->
+<root BTCPP_format="4">
+  <BehaviorTree ID="MainTree">
+    <RunOnce>
+      <Sequence>
+        <LogMessage name="capture_search_test_start"
+                    message="[capture_search_test] start"/>
+        <AdaptiveCaptureSearch feedback_timeout="{fine_feedback_timeout}"
+                               wait_timeout="{fine_wait_timeout}"
+                               odom_timeout="{odom_timeout}"
+                               servo_id="{servo_id}"
+                               hold_angle_deg="135.0"
+                               hold_settle="{capture_hold_settle}"
+                               micro_speed="{capture_micro_speed}"
+                               micro_step_distance="{capture_micro_step_distance}"
+                               micro_max_steps="{capture_micro_max_steps}"
+                               micro_settle="{capture_micro_settle}"
+                               suitable_dwell="{capture_suitable_dwell}"
+                               confirm_min_hits="{capture_confirm_min_hits}"
+                               backoff_speed="{capture_backoff_speed}"
+                               backoff_distance="{capture_backoff_distance}"
+                               backoff_settle="{capture_backoff_settle}"
+                               push_speed="{capture_push_speed}"
+                               push_distance="{capture_push_distance}"
+                               push_settle="{capture_push_settle}"
+                               scatter_mid_angle_deg="{scatter_mid_angle_deg}"
+                               scatter_mid_settle="{scatter_mid_settle}"
+                               scatter_turn_deg="{scatter_turn_deg}"
+                               scatter_turn_wz="{scatter_turn_wz}"
+                               scatter_turn_dir="{scatter_turn_dir}"
+                               scatter_turn_timeout="{scatter_turn_timeout}"
+                               scatter_rest_angle_deg="{scatter_rest_angle_deg}"
+                               scatter_rest_settle="{scatter_rest_settle}"
+                               max_cycles="{capture_max_cycles}"
+                               timeout="{capture_timeout}"/>
+        <LogMessage name="capture_search_test_done"
+                    message="[capture_search_test] done"/>
+      </Sequence>
+    </RunOnce>
+  </BehaviorTree>
+</root>

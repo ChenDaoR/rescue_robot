@@ -1,0 +1,35 @@
+<?xml version="1.0"?>
+<!--
+  流程零：越障出发。
+
+  发车后先用低速直行过减速带，期间视觉不参与，只用 odom_aligned 的 yaw
+  做航向闭环。大偏差时停车→原地转正→再走，避免单轮悬空时差速硬修打滑。
+  到达 departure_distance 后做最后一次对准，满足 exit_tol 才进入流程一。
+
+  RunOnce 放在流程内部：单独加载本文件也不会反复重跑。
+-->
+<root BTCPP_format="4">
+  <BehaviorTree ID="Departure">
+    <RunOnce>
+      <Sequence>
+        <LogMessage name="flow0_start" message="[flow0] cross obstacle departure"/>
+        <DriveStraightYawHold name="departure"
+                              speed="{departure_speed}"
+                              distance="{departure_distance}"
+                              odom_timeout="{odom_timeout}"
+                              timeout="{departure_timeout}"
+                              yaw_kp="{departure_yaw_kp}"
+                              yaw_kd="{departure_yaw_kd}"
+                              yaw_rate_alpha="{departure_yaw_rate_alpha}"
+                              max_wz="{departure_max_wz}"
+                              deadband_deg="{departure_deadband_deg}"
+                              stop_threshold_deg="{departure_stop_threshold_deg}"
+                              rotate_max_wz="{departure_rotate_max_wz}"
+                              stop_settle="{departure_stop_settle}"
+                              exit_tol_deg="{departure_exit_tol_deg}"
+                              align_timeout="{departure_align_timeout}"/>
+        <LogMessage name="flow0_done" message="[flow0] departure finished"/>
+      </Sequence>
+    </RunOnce>
+  </BehaviorTree>
+</root>

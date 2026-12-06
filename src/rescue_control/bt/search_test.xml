@@ -1,0 +1,52 @@
+<?xml version="1.0"?>
+<!--
+  单节点测试树：只跑 SearchForTarget（固定后退 + 定角扫描）。
+  使用前务必把轮子架空；decision_node 会通过串口桥驱动车轮。
+  启动：
+    roslaunch rescue_control decision.launch \
+      tree_file:=$(rospack find rescue_control)/bt/search_test.xml
+  搜索参数全部来自 decision.launch 注入的黑板。
+-->
+<root BTCPP_format="4" main_tree_to_execute="SearchForTargetTest">
+  <BehaviorTree ID="SearchForTargetTest">
+    <RunOnce>
+      <Sequence>
+        <LogMessage name="test_start"
+                    message="[test] SearchForTarget only; make sure the wheels are off the ground"/>
+        <SearchForTarget name="search"
+                         class_mask="{target_class_mask}"
+                         min_conf="{target_min_conf}"
+                         range_min="{target_range_min}"
+                         range_max="{target_range_max}"
+                         corridor_deg="{target_corridor_deg}"
+                         isolation_radius="{isolation_radius}"
+                         odom_timeout="{odom_timeout}"
+                         blocks_timeout="{blocks_timeout}"
+                         retreat_distance="{backoff_max_distance}"
+                         retreat_speed="{backoff_speed}"
+                         settle="{backoff_segment_settle}"
+                         detect_window="{backoff_view_window}"
+                         detect_hits="{backoff_view_hits}"
+                         turn_step_deg="{search_turn_step_deg}"
+                         turn_wz="{search_turn_wz}"
+                         turn_dir="{search_turn_dir}"
+                         turn_timeout="{search_turn_timeout}"
+                         scan_timeout="{search_scan_timeout}"
+                         wait_timeout="{search_wait_timeout}"
+                         near_feedback_timeout="{fine_feedback_timeout}"
+                         near_min_conf="{near_search_min_conf}"
+                         near_confirm_dwell="{near_confirm_dwell}"
+                         hard_fail="{search_hard_fail}"
+                         target_source="{target_source}"
+                         target_x="{target_x}"
+                         target_y="{target_y}"
+                         target_class="{target_class}"
+                         target_range="{target_range}"
+                         target_bearing_deg="{target_bearing_deg}"
+                         target_conf="{target_conf}"/>
+        <LogMessage name="test_done"
+                    message="[test] source={target_source} target=({target_x}, {target_y}) class={target_class}"/>
+      </Sequence>
+    </RunOnce>
+  </BehaviorTree>
+</root>

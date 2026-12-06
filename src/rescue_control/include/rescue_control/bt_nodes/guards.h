@@ -68,7 +68,10 @@ public:
   {}
 
   static BT::PortsList providedPorts() { return {}; }
-  BT::NodeStatus tick() override { return BT::NodeStatus::SUCCESS; }
+  BT::NodeStatus tick() override;
+
+private:
+  bool logged_ = false;
 };
 
 }  // namespace rescue_control

@@ -17,3 +17,10 @@
 
 - `lidar/` — 雷达侧（板卡 `block_localizer`）交接文档：`HANDOVER.md`（权威接口）、`OPERATION.md`（板上操作）、`README.md`（设计文档，含早期版本）、`README_VIZ.md`（网页可视化）。
 - `lidar/INTERFACE_EXTRACTION.md` — 本方提取稿：三个输出话题、字段、类别语义、使用边界与接入前提。
+- `lidar/LAUNCH_MANUAL.md` — 板端启动脚本拆解与原始 `roslaunch` 用法（各阶段命令、参数覆盖、跨机访问与常见坑）。
+
+## 救援决策 / 行为树
+
+- `rescue/bt_manual_test.md` — 流程零/一/二的实车手动测试步骤、验收检查表与调参指南。
+- `rescue/flow2_implementation_notes.md` — 流程二实现笔记：固定后退搜索、框口分支、偏移/打散、硬失败与参数详解（含旧版历史章节）。
+- `rescue/flow3_implementation_notes.md` — 流程三实现笔记：2 号/蓝方路线、160°→155°→100° 运输状态机、多趟循环与安全区排除。

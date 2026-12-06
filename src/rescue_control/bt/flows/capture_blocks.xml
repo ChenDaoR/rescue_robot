@@ -1,0 +1,220 @@
+<?xml version="1.0"?>
+<!--
+  流程二：套取物块（固定后退搜索 + 简化框口分支）。
+
+  每轮循环：
+    1. 舵机恢复 135°；
+    2. 固定后退一段距离（不判、不分段），停稳后观察；
+       没有目标就按固定角度步进自转，每步停稳后再观察；
+       转满 360° 仍无目标：hard_fail 置 true，整棵树失败；
+    3. 找到目标后靠近到 standoff；
+    4. 近距校准到目标中心进入中心邻域（centered，不要求只有一块）；
+    5. 框口判定三选一：
+       - 单块可套：短确认后结束循环，落框；
+       - 两块有间隙：按框口方向偏移最多 n 步再判；仍不行打散；
+       - 其他：打散；
+    6. 打散完成后本轮失败，回到第 1 步重新搜索；捕获失败无限重试，
+       直到成功，或 SearchForTarget 的 360° 无目标触发硬失败。
+
+  RunOnce 已移除：正式树用 KeepRunningUntilFailure 循环“套取 → 运输”，
+  每轮重新进入本子树；单独加载本文件时仍然只执行一次。
+-->
+<root BTCPP_format="4">
+  <BehaviorTree ID="CaptureBlocks">
+    <Sequence>
+        <LogMessage name="flow2_start" message="[flow2] capture blocks"/>
+
+        <RetryUnlessHardFail hard_fail="{search_hard_fail}">
+          <Sequence>
+            <!-- 流程一可能以打散结束（已回 135°），也可能中途失败停在 155°；
+                 每轮开头统一恢复 135°（同时修掉旧版 flow2_hold 在重试外面的隐患）。 -->
+            <ServoSet name="flow2_hold" id="{servo_id}"
+                      angle_deg="{scatter_rest_angle_deg}"
+                      settle="{capture_hold_settle}"/>
+
+            <!-- 固定后退 + 停车观察 + 定角自转扫描；近端优先。
+                 近端命中时 target_source=near，直接交给 FineAlign；
+                 远端命中时 target_source=far，输出 target_* 地图锚点。 -->
+            <SearchForTarget name="search"
+                             class_mask="{target_class_mask}"
+                             min_conf="{target_min_conf}"
+                             range_min="{target_range_min}"
+                             range_max="{target_range_max}"
+                             corridor_deg="{target_corridor_deg}"
+                             isolation_radius="{isolation_radius}"
+                             odom_timeout="{odom_timeout}"
+                             blocks_timeout="{blocks_timeout}"
+                             retreat_distance="{backoff_max_distance}"
+                             retreat_speed="{backoff_speed}"
+                             settle="{backoff_segment_settle}"
+                             detect_window="{backoff_view_window}"
+                             detect_hits="{backoff_view_hits}"
+                             turn_step_deg="{search_turn_step_deg}"
+                             turn_wz="{search_turn_wz}"
+                             turn_dir="{search_turn_dir}"
+                             turn_timeout="{search_turn_timeout}"
+                             scan_timeout="{search_scan_timeout}"
+                             wait_timeout="{search_wait_timeout}"
+                             near_feedback_timeout="{fine_feedback_timeout}"
+                             near_min_conf="{near_search_min_conf}"
+                             near_confirm_dwell="{near_confirm_dwell}"
+                             zone_valid="{zone_valid}"
+                             zone_x_min="{zone_x_min}"
+                             zone_x_max="{zone_x_max}"
+                             zone_y_min="{zone_y_min}"
+                             zone_y_max="{zone_y_max}"
+                             near_zone_suppress_margin="{near_zone_suppress_margin}"
+                             hard_fail="{search_hard_fail}"
+                             target_source="{target_source}"
+                             target_x="{target_x}"
+                             target_y="{target_y}"
+                             target_class="{target_class}"
+                             target_range="{target_range}"
+                             target_bearing_deg="{target_bearing_deg}"
+                             target_conf="{target_conf}"/>
+
+            <Fallback name="target_source_branch">
+              <!-- 近端优先：不再走地图点/ApproachBlock，直接用 FineAlign
+                   的图像伺服靠近并居中，再进入框口分支。 -->
+              <Sequence name="near_source">
+                <TargetSourceIs name="is_near"
+                                target_source="{target_source}"
+                                expected="near"/>
+                <FineAlign name="fine_align_near"
+                           feedback_timeout="{fine_feedback_timeout}"
+                           wait_timeout="{fine_wait_timeout}"
+                           timeout="{fine_timeout}"
+                           vx_max="{fine_vx_max}"
+                           vy_max="{fine_vy_max}"
+                           wz_max="{fine_wz_max}"
+                           min_confidence="{fine_min_confidence}"
+                           stop_settle="{fine_stop_settle}"
+                           forbidden_dwell="{fine_forbidden_dwell}"
+                           odom_timeout="{odom_timeout}"/>
+              </Sequence>
+
+              <!-- 远端目标：原有地图点 + ApproachBlock + FineAlign。 -->
+              <Sequence name="far_source">
+                <TargetSourceIs name="is_far"
+                                target_source="{target_source}"
+                                expected="far"/>
+                <ApproachBlock name="approach"
+                               target_x="{target_x}"
+                               target_y="{target_y}"
+                               target_class="{target_class}"
+                               speed="{approach_speed}"
+                               gain="{approach_gain}"
+                               max_wz="{approach_max_wz}"
+                               standoff="{approach_standoff}"
+                               align_tol_deg="{approach_align_tol_deg}"
+                               align_dwell="{approach_align_dwell}"
+                               lock_gate="{lock_gate}"
+                               lock_timeout="{lock_timeout}"
+                               odom_timeout="{odom_timeout}"
+                               blocks_timeout="{blocks_timeout}"
+                               timeout="{approach_timeout}"/>
+                <FineAlign name="fine_align_far"
+                           feedback_timeout="{fine_feedback_timeout}"
+                           wait_timeout="{fine_wait_timeout}"
+                           timeout="{fine_timeout}"
+                           vx_max="{fine_vx_max}"
+                           vy_max="{fine_vy_max}"
+                           wz_max="{fine_wz_max}"
+                           min_confidence="{fine_min_confidence}"
+                           stop_settle="{fine_stop_settle}"
+                           forbidden_dwell="{fine_forbidden_dwell}"
+                           odom_timeout="{odom_timeout}"/>
+              </Sequence>
+            </Fallback>
+
+            <Fallback name="gate_branch">
+              <!-- 1. 单块可套：短确认窗口后结束本轮循环，外面落框。 -->
+              <Sequence name="case_single">
+                <GateSuitable name="gate_suitable"
+                              feedback_timeout="{fine_feedback_timeout}"
+                              wait_timeout="{gate_wait_timeout}"/>
+                <FrameGateGuard name="confirm_single"
+                                feedback_timeout="{fine_feedback_timeout}"
+                                window="{gate_guard_window}"
+                                min_suitable="{gate_guard_min_suitable}"
+                                timeout="{gate_guard_timeout}"/>
+              </Sequence>
+
+              <!-- 2. 两块有间隙：沿框口给出的方向偏移，最多 n 步；
+                      任意一步后变单块就确认；步数用完或不再有缝就落到打散。 -->
+              <Sequence name="case_separable">
+                <GateSeparable name="gate_separable"
+                               feedback_timeout="{fine_feedback_timeout}"
+                               wait_timeout="{gate_wait_timeout}"/>
+                <OffsetCapture name="offset"
+                               feedback_timeout="{fine_feedback_timeout}"
+                               wait_timeout="{gate_wait_timeout}"
+                               odom_timeout="{odom_timeout}"
+                               speed="{capture_micro_speed}"
+                               step_distance="{capture_micro_step_distance}"
+                               max_steps="{capture_micro_max_steps}"
+                               settle="{capture_micro_settle}"
+                               timeout="{capture_timeout}"/>
+                <FrameGateGuard name="confirm_after_offset"
+                                feedback_timeout="{fine_feedback_timeout}"
+                                window="{gate_guard_window}"
+                                min_suitable="{gate_guard_min_suitable}"
+                                timeout="{gate_guard_timeout}"/>
+              </Sequence>
+
+              <!-- 3. 其他情况：打散；ForceFailure 保证本轮失败，回到搜索。 -->
+              <ForceFailure name="scatter_then_retry">
+                <ScatterAction name="scatter"
+                               servo_id="{servo_id}"
+                               odom_timeout="{odom_timeout}"
+                               backoff_speed="{capture_backoff_speed}"
+                               backoff_distance="{capture_backoff_distance}"
+                               backoff_settle="{capture_backoff_settle}"
+                               push_speed="{capture_push_speed}"
+                               push_distance="{capture_push_distance}"
+                               push_settle="{capture_push_settle}"
+                               mid_angle_deg="{scatter_mid_angle_deg}"
+                               mid_settle="{scatter_mid_settle}"
+                               turn_deg="{scatter_turn_deg}"
+                               turn_wz="{scatter_turn_wz}"
+                               turn_dir="{scatter_turn_dir}"
+                               turn_timeout="{scatter_turn_timeout}"
+                               rest_angle_deg="{scatter_rest_angle_deg}"
+                               rest_settle="{scatter_rest_settle}"
+                               timeout="{capture_timeout}"/>
+              </ForceFailure>
+            </Fallback>
+          </Sequence>
+        </RetryUnlessHardFail>
+
+        <!-- 单块确认通过后才动舵机：135° 常态直接落 160° 框住。
+             锚点 target_x/y 保留在黑板里，后续可加入姿态角复核。 -->
+        <ServoSet name="enclose" id="{servo_id}"
+                  angle_deg="{enclose_angle_deg}" settle="{enclose_settle}"/>
+
+        <!-- 落框后的鲁棒性微转：近端视野里还有别的物块时，朝其质心的
+             相反方向定角自转一点，避免框边蹭到邻块把车撑起。
+             视野干净、检测或里程计不可用时直接跳过；套取已完成，
+             本节点不会让流程二失败。 -->
+        <PostEncloseTurn name="post_enclose_turn"
+                         enable="{post_enclose_enable}"
+                         detect_timeout="{fine_feedback_timeout}"
+                         wait_timeout="{post_enclose_wait_timeout}"
+                         window="{post_enclose_window}"
+                         min_hits="{post_enclose_min_hits}"
+                         min_score="{post_enclose_min_score}"
+                         class_mask="{post_enclose_class_mask}"
+                         center_u="{post_enclose_center_u}"
+                         center_v="{post_enclose_center_v}"
+                         direction_deadband="{post_enclose_deadband}"
+                         turn_deg="{post_enclose_turn_deg}"
+                         turn_wz="{post_enclose_turn_wz}"
+                         settle="{post_enclose_settle}"
+                         timeout="{post_enclose_timeout}"
+                         odom_timeout="{odom_timeout}"/>
+
+        <LogMessage name="flow2_done"
+                    message="[flow2] block enclosed source={target_source} anchor=({target_x}, {target_y}), class={target_class}"/>
+    </Sequence>
+  </BehaviorTree>
+</root>

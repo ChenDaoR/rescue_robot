@@ -9,6 +9,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - 使用 catkin tools（`catkin build`）管理工作空间，**不要**使用 `catkin_make`。
 - `doc/` 目录存放参考资料、约束文档、人机交互文档（分类说明见 `doc/README.md`）；相关文档统一放这里，不要散落在根目录。
 - `build/`、`devel/`、`install/`、`logs/`、`.catkin_tools/` 已被 `.gitignore` 忽略，不要提交。
+- **配置文件以板卡上的实际文件为准**（launch / yaml / 参数文件等）。每次新增或修改配置前，必须先把板卡上的对应文件同步到主机作为基准，再在基准上增添；严禁用主机旧版覆盖板卡，严禁改动、删除或回退板卡上已有的任何参数值。同步回板卡前必须再次拉取板卡文件并与待同步文件逐行比对：现有参数值必须与板卡完全一致，只允许新增行；发现任何现有参数差异立即停止同步并先与用户沟通，确认后再写回。
 
 ## 常用命令
 

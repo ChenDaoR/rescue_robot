@@ -1,0 +1,28 @@
+<?xml version="1.0"?>
+<!--
+  流程一结束后的补打散动作：抬框 90° → 落平 135°。
+
+  目的：冲撞结束后立刻用方框向物块堆补一次向下的力，把仍然聚在一起的物块打散。
+  135° 是常态角，落平后正好接着流程二后退；不经过 160° 压实，避免顶死/撑起车体。
+  本子树只发舵机指令，不控制底盘；由 main.xml 在 ChargeCenter 之后调用。
+-->
+<root BTCPP_format="4">
+  <BehaviorTree ID="ScatterSlam">
+    <RunOnce>
+      <Sequence>
+        <LogMessage name="slam_start" message="[flow1] frame slam to scatter"/>
+        <Repeat num_cycles="{slam_cycles}">
+          <Sequence>
+            <ServoSet name="slam_lift" id="{servo_id}"
+                      angle_deg="{slam_lift_angle_deg}"
+                      settle="{slam_lift_settle}"/>
+            <ServoSet name="slam_down" id="{servo_id}"
+                      angle_deg="{slam_down_angle_deg}"
+                      settle="{slam_down_settle}"/>
+          </Sequence>
+        </Repeat>
+        <LogMessage name="slam_done" message="[flow1] frame slam done"/>
+      </Sequence>
+    </RunOnce>
+  </BehaviorTree>
+</root>
