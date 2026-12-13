@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <string>
 
 namespace rescue_control
@@ -24,6 +25,7 @@ struct SafeZonePlan
   Pose2D stage;      // 安全区入口正前方的对位点
   Pose2D push_end;   // 100° 推进结束时车中心应到达的点
   double entry_yaw_map = 0.0;  // 底盘在 odom_aligned 地图系中的入口朝向
+  Pose2D center_return;  // 中心区本方一侧，车头朝向场地中心
 
   // 本方安全区外廓在地图系下的 AABB，已按 margin 外扩。
   // 搜索/选目标用它排除已经运进安全区的物块。
@@ -51,11 +53,14 @@ bool startWorldPose(int spawn_id, Pose2D& out);
 //   map_rotation_rad: 规划结果在地图系再逆时针旋转的角度（rad）。
 //                     用来标定实际场地/摆放相对“出发点朝向中心”的旋转；
 //                     它同时旋转位置和朝向，不能用来单独修航向。
+//   center_return_offset: 若提供，计算本方一侧距场地中心指定距离的回场点，m。
 // material/core 走物资侧，casualty 走伤员侧；danger 返回无效。
 SafeZonePlan planSafeZoneRoute(int spawn_id, int safe_zone, int target_class,
                                double stage_distance, double push_distance,
                                double sub_area_offset, double zone_margin,
                                double start_chassis_map_yaw,
-                               double map_rotation_rad);
+                               double map_rotation_rad,
+                               std::optional<double> center_return_offset =
+                                   std::nullopt);
 
 }  // namespace rescue_control

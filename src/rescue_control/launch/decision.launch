@@ -27,7 +27,7 @@
   <arg name="servo_hold_gain" default="1.0"/>    <!-- 无目标时 odom 航向保持增益 -->
   <arg name="servo_hold_max_wz" default="0.7"/>  <!-- rad/s，航向保持上限 -->
 
-  <!-- flow1 近端接管与打散触发：远端丢失后用 camera2 继续修正；
+  <!-- flow1 近端接管与打散触发：远端定位丢失后用同一相机的近端反馈继续修正；
        近端目标进入框内则追加前冲 + 固定角度自转。 -->
   <arg name="near_lateral_gain" default="1.0"/>          <!-- err_u -> 横移速度 -->
   <arg name="near_max_vy" default="0.3"/>                <!-- m/s，横移限幅 -->
@@ -139,7 +139,7 @@
   <arg name="fine_forbidden_dwell" default="0.3"/>   <!-- s，危险块压中心区后交给框口判定 -->
   <arg name="near_search_min_conf" default="0.4"/>   <!-- 近端优先：near_align 最低置信度 -->
   <arg name="near_confirm_dwell" default="0.2"/>     <!-- s，近端目标连续有效多久才切换 -->
-  <arg name="near_detections_topic" default="/camera2/detections"/>
+  <arg name="near_detections_topic" default="/camera1/detections"/>
   <arg name="post_enclose_enable" default="true"/>
   <arg name="post_enclose_wait_timeout" default="1.0"/>  <!-- s，等新鲜近端检测 -->
   <arg name="post_enclose_window" default="0.5"/>        <!-- s，落框后观察窗口 -->
@@ -148,6 +148,7 @@
   <arg name="post_enclose_class_mask" default="15"/>     <!-- bit class_id；默认所有物块 -->
   <arg name="post_enclose_center_u" default="0.5"/>      <!-- 已套物块在图像中的锚点 u -->
   <arg name="post_enclose_center_v" default="0.77"/>     <!-- 已套物块在图像中的锚点 v -->
+  <arg name="post_enclose_min_v" default="0.52"/>        <!-- 只在图像近端区域观察邻块 -->
   <arg name="post_enclose_deadband" default="0.02"/>     <!-- 其他物块质心居中死区 -->
   <arg name="post_enclose_turn_deg" default="15.0"/>      <!-- deg，固定微转角 -->
   <arg name="post_enclose_turn_wz" default="0.8"/>      <!-- rad/s，微转速度 -->
@@ -185,6 +186,7 @@
   <arg name="flow3_handoff_distance" default="0.45"/>    <!-- m，交接后退距离 -->
   <arg name="flow3_handoff_speed" default="0.7"/>       <!-- m/s，交接后退速度 -->
   <arg name="flow3_handoff_settle" default="0.2"/>       <!-- s，交接后退停稳 -->
+  <arg name="flow3_center_return_offset" default="0.35"/> <!-- m，可选回场在本方一侧距中心的距离 -->
   <arg name="flow3_timeout" default="40.0"/>             <!-- s，流程三总超时 -->
   <arg name="near_zone_suppress_margin" default="0.8"/>  <!-- m，近本区时抑制近端 -->
 
@@ -312,6 +314,7 @@
     <param name="post_enclose_class_mask" value="$(arg post_enclose_class_mask)"/>
     <param name="post_enclose_center_u" value="$(arg post_enclose_center_u)"/>
     <param name="post_enclose_center_v" value="$(arg post_enclose_center_v)"/>
+    <param name="post_enclose_min_v" value="$(arg post_enclose_min_v)"/>
     <param name="post_enclose_deadband" value="$(arg post_enclose_deadband)"/>
     <param name="post_enclose_turn_deg" value="$(arg post_enclose_turn_deg)"/>
     <param name="post_enclose_turn_wz" value="$(arg post_enclose_turn_wz)"/>
@@ -346,6 +349,7 @@
     <param name="flow3_handoff_distance" value="$(arg flow3_handoff_distance)"/>
     <param name="flow3_handoff_speed" value="$(arg flow3_handoff_speed)"/>
     <param name="flow3_handoff_settle" value="$(arg flow3_handoff_settle)"/>
+    <param name="flow3_center_return_offset" value="$(arg flow3_center_return_offset)"/>
     <param name="flow3_timeout" value="$(arg flow3_timeout)"/>
     <param name="near_zone_suppress_margin" value="$(arg near_zone_suppress_margin)"/>
   </node>

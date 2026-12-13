@@ -63,7 +63,8 @@ SafeZonePlan planSafeZoneRoute(int spawn_id, int safe_zone, int target_class,
                                double stage_distance, double push_distance,
                                double sub_area_offset, double zone_margin,
                                double start_chassis_map_yaw,
-                               double map_rotation_rad)
+                               double map_rotation_rad,
+                               std::optional<double> center_return_offset)
 {
   SafeZonePlan plan;
 
@@ -76,6 +77,13 @@ SafeZonePlan planSafeZoneRoute(int spawn_id, int safe_zone, int target_class,
   if (safe_zone != 1 && safe_zone != 2)
   {
     plan.reason = "invalid safe_zone";
+    return plan;
+  }
+  if (center_return_offset &&
+      (!std::isfinite(*center_return_offset) || *center_return_offset < 0.0 ||
+       *center_return_offset >= kZoneEntryY))
+  {
+    plan.reason = "invalid center return offset";
     return plan;
   }
   if (!std::isfinite(stage_distance) || !std::isfinite(push_distance) ||
@@ -136,6 +144,12 @@ SafeZonePlan planSafeZoneRoute(int spawn_id, int safe_zone, int target_class,
   plan.stage = worldToMap(start, map_yaw_world, stage_world);
   plan.push_end = worldToMap(start, map_yaw_world, push_end_world);
   plan.entry_yaw_map = plan.stage.yaw;
+  if (center_return_offset)
+  {
+    plan.center_return = worldToMap(
+        start, map_yaw_world,
+        {0.0, zone_sign * *center_return_offset, -entry_yaw_world});
+  }
 
   // 本方安全区外廓；前缘在外侧，后缘靠围栏。
   const double y0 = zone_sign * kZoneEntryY;

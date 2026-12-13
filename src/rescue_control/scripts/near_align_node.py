@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""近距校准节点：camera2 原始 YOLO 框 -> FineAlignFeedback。
+"""近距校准节点：从共用相机的近端图像区域生成 FineAlignFeedback。
 
-近端相机（camera2，俯视）没有做坐标转换，这里也不依赖它的外参：
+这一分支不依赖相机外参：
 在归一化图像坐标里定义“框内目标区域”，把选中目标框的锚点往区域
 中心调，误差经可配置的 2x2 增益矩阵映射成车体速度建议。
 
@@ -30,13 +30,14 @@ def class_allowed(mask, class_id):
 class NearAlignNode(object):
     def __init__(self):
         self.detections_topic = rospy.get_param(
-            '~detections_topic', '/camera2/detections')
+            '~detections_topic', '/camera1/detections')
         self.feedback_topic = rospy.get_param(
             '~feedback_topic', '/decision/fine_align_feedback')
 
         self.target_class_mask = int(rospy.get_param('~target_class_mask', 1))
         self.forbid_class_mask = int(rospy.get_param('~forbid_class_mask', 2))
         self.min_score = float(rospy.get_param('~min_score', 0.4))
+        self.near_min_v = float(rospy.get_param('~near_min_v', 0.52))
 
         self.u_center = float(rospy.get_param('~u_center', 0.5))
         self.v_center = float(rospy.get_param('~v_center', 0.55))
@@ -97,6 +98,7 @@ class NearAlignNode(object):
         if self.forbid_class_mask < 0:
             self.forbid_class_mask = 0
         self.min_score = max(0.0, min(1.0, self.min_score))
+        self.near_min_v = max(0.0, min(1.0, self.near_min_v))
         self.u_tol = max(0.005, self.u_tol)
         self.v_tol = max(0.005, self.v_tol)
         self.trigger_u_tol = max(0.005, self.trigger_u_tol)
@@ -140,7 +142,7 @@ class NearAlignNode(object):
                 0.5 * (float(det.y1) + float(det.y2))
             u = u_px / width
             v = v_px / height
-            if not (0.0 <= u <= 1.0 and 0.0 <= v <= 1.0):
+            if not (0.0 <= u <= 1.0 and self.near_min_v <= v <= 1.0):
                 continue
 
             item = {'u': u, 'v': v, 'score': score, 'class': class_id}
@@ -184,7 +186,7 @@ class NearAlignNode(object):
         return best, None
 
     def _publish(self, valid, ready, centered, target_in_frame, vx, vy, wz,
-                 err_u, err_v, confidence, state, frame_id):
+                 err_u, err_v, confidence, state, frame_id, target_class=-1):
         msg = FineAlignFeedback()
         msg.header.stamp = rospy.Time.now()
         msg.header.frame_id = frame_id
@@ -198,6 +200,7 @@ class NearAlignNode(object):
         msg.err_u = err_u
         msg.err_v = err_v
         msg.confidence = confidence
+        msg.target_class_id = target_class
         msg.state = state
         self.pub.publish(msg)
 
@@ -303,7 +306,8 @@ class NearAlignNode(object):
                                abs(e_v) <= self.trigger_v_tol and
                                not forbidden_in_zone)
             self._publish(True, ready, centered, target_in_frame, vx, vy, wz,
-                          e_u, e_v, target['score'], state, msg.header.frame_id)
+                          e_u, e_v, target['score'], state, msg.header.frame_id,
+                          target['class'])
             self._log(
                 now, state,
                 'anchor=(%.3f, %.3f) err=(%+.3f, %+.3f) count=%d '

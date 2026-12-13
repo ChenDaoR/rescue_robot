@@ -200,7 +200,7 @@ public:
 
     // 流程二：落框后朝其他物块反方向微转（防止框边蹭到邻块把车撑起）。
     pnh_.param("near_detections_topic", near_detections_topic_,
-               std::string("/camera2/detections"));
+               std::string("/camera1/detections"));
     pnh_.param("post_enclose_enable", post_enclose_enable_, true);
     pnh_.param("post_enclose_wait_timeout", post_enclose_wait_timeout_, 1.0);
     pnh_.param("post_enclose_window", post_enclose_window_, 0.5);
@@ -209,6 +209,7 @@ public:
     pnh_.param("post_enclose_class_mask", post_enclose_class_mask_, 15);
     pnh_.param("post_enclose_center_u", post_enclose_center_u_, 0.5);
     pnh_.param("post_enclose_center_v", post_enclose_center_v_, 0.77);
+    pnh_.param("post_enclose_min_v", post_enclose_min_v_, 0.52);
     pnh_.param("post_enclose_deadband", post_enclose_deadband_, 0.02);
     pnh_.param("post_enclose_turn_deg", post_enclose_turn_deg_, 6.0);
     pnh_.param("post_enclose_turn_wz", post_enclose_turn_wz_, 0.25);
@@ -244,6 +245,7 @@ public:
     pnh_.param("flow3_handoff_distance", flow3_handoff_distance_, 0.45);
     pnh_.param("flow3_handoff_speed", flow3_handoff_speed_, 0.15);
     pnh_.param("flow3_handoff_settle", flow3_handoff_settle_, 0.2);
+    pnh_.param("flow3_center_return_offset", flow3_center_return_offset_, 0.35);
     pnh_.param("flow3_timeout", flow3_timeout_, 40.0);
     pnh_.param("near_zone_suppress_margin", near_zone_suppress_margin_, 0.8);
 
@@ -1079,6 +1081,7 @@ public:
     blackboard->set("backoff_unwind_tol_deg", backoff_unwind_tol_deg_);
     blackboard->set("spin_yaw_deg", 999.0);
     blackboard->set("target_class_mask", target_class_mask_);
+    blackboard->set("required_capture_class", -1);
     blackboard->set("target_min_conf", target_min_conf_);
     blackboard->set("target_range_min", target_range_min_);
     blackboard->set("target_range_max", target_range_max_);
@@ -1140,6 +1143,7 @@ public:
     blackboard->set("post_enclose_class_mask", post_enclose_class_mask_);
     blackboard->set("post_enclose_center_u", post_enclose_center_u_);
     blackboard->set("post_enclose_center_v", post_enclose_center_v_);
+    blackboard->set("post_enclose_min_v", post_enclose_min_v_);
     blackboard->set("post_enclose_deadband", post_enclose_deadband_);
     blackboard->set("post_enclose_turn_deg", post_enclose_turn_deg_);
     blackboard->set("post_enclose_turn_wz", post_enclose_turn_wz_);
@@ -1173,6 +1177,10 @@ public:
     blackboard->set("flow3_handoff_distance", flow3_handoff_distance_);
     blackboard->set("flow3_handoff_speed", flow3_handoff_speed_);
     blackboard->set("flow3_handoff_settle", flow3_handoff_settle_);
+    blackboard->set("flow3_center_return_offset", flow3_center_return_offset_);
+    blackboard->set("return_to_center", false);
+    blackboard->set("delivery_push_complete", false);
+    blackboard->set("first_delivery_push_complete", false);
     blackboard->set("flow3_timeout", flow3_timeout_);
     blackboard->set("near_zone_suppress_margin", near_zone_suppress_margin_);
     blackboard->set("zone_valid", false);
@@ -1556,7 +1564,7 @@ private:
   double fine_forbidden_dwell_ = 0.3;
   double near_search_min_conf_ = 0.4;
   double near_confirm_dwell_ = 0.2;
-  std::string near_detections_topic_ = "/camera2/detections";
+  std::string near_detections_topic_ = "/camera1/detections";
   bool post_enclose_enable_ = true;
   double post_enclose_wait_timeout_ = 1.0;
   double post_enclose_window_ = 0.5;
@@ -1565,6 +1573,7 @@ private:
   int post_enclose_class_mask_ = 15;
   double post_enclose_center_u_ = 0.5;
   double post_enclose_center_v_ = 0.77;
+  double post_enclose_min_v_ = 0.52;
   double post_enclose_deadband_ = 0.02;
   double post_enclose_turn_deg_ = 6.0;
   double post_enclose_turn_wz_ = 0.25;
@@ -1598,6 +1607,7 @@ private:
   double flow3_handoff_distance_ = 0.45;
   double flow3_handoff_speed_ = 0.15;
   double flow3_handoff_settle_ = 0.2;
+  double flow3_center_return_offset_ = 0.35;
   double flow3_timeout_ = 40.0;
   double near_zone_suppress_margin_ = 0.8;
   bool armed_ = false;

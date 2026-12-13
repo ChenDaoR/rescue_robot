@@ -50,6 +50,7 @@ private:
   double speed_ = 0.15;
   double step_distance_ = 0.05;
   int max_steps_ = 5;
+  int required_class_ = -1;
   double settle_ = 0.3;
   double timeout_ = 15.0;
 

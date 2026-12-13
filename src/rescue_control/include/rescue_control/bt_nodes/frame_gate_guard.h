@@ -32,12 +32,14 @@ private:
   double feedback_timeout_ = 0.4;
   double window_ = 0.5;
   int min_suitable_ = 2;
+  int required_class_ = -1;
   double timeout_ = 3.0;
 
   std::chrono::steady_clock::time_point start_time_;
   std::chrono::steady_clock::time_point last_rx_seen_{};
   bool have_rx_ = false;
   int suitable_hits_ = 0;
+  uint64_t last_counted_detection_ = 0;
   std::chrono::steady_clock::time_point last_suitable_{};
   bool have_suitable_ = false;
 };

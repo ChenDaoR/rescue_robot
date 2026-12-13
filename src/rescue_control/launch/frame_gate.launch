@@ -1,18 +1,18 @@
 <launch>
-  <!-- 近端框口判定：135° 时套取框在 camera2 图像中的开口多边形。
+  <!-- 近端框口判定：135° 时套取框在 camera1 图像中的开口多边形。
        用完整 bbox（考虑物块体积）判断框内目标数量，输出 FrameGateFeedback。
 
-       标定：空框、舵机 135°，看 /camera2/debug_image，读框口四角的像素坐标，
+       标定：空框、舵机 135°，看 /camera1/debug_image，读框口四角的像素坐标，
        分别除以 image_width / image_height 得到归一化坐标，填入 frame_u1..frame_v4，
        再把 frame_calibrated 置 true。 -->
-  <arg name="detections_topic" default="/camera2/detections"/>
+  <arg name="detections_topic" default="/camera1/detections"/>
   <arg name="feedback_topic" default="/decision/frame_gate_feedback"/>
   <arg name="target_class_mask" default="1"/>       <!-- bit0 material -->
   <arg name="danger_class_mask" default="2"/>       <!-- bit1 danger -->
   <arg name="min_score" default="0.4"/>
 
   <arg name="frame_calibrated" default="true"/>    <!-- 标定完成后置 true -->
-  <!-- 占位默认值，必须实测替换；顺时针四角（图像坐标，v 向下）。 -->
+  <!-- 初始参考值须在 camera1 下实测；顺时针四角（图像坐标，v 向下）。 -->
   <arg name="frame_u1" default="0.184"/>
   <arg name="frame_v1" default="0.478"/>
   <arg name="frame_u2" default="0.848"/>

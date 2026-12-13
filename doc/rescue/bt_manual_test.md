@@ -20,7 +20,7 @@
 
 - **方向**：以发车时的车体 +x 为基准前进；远端 `blocks_camera` 能看到物块堆时，用整堆质心方位修正航向。
 - **速度**：`cruise_speed`，板卡当前 `0.7 m/s`；远端方位超过约 60° 时先原地转。
-- **远端丢失后的接管**：远端检测不到目标后，若近端校准节点（`camera2`）有可用反馈，
+- **远端丢失后的接管**：远端检测不到目标后，若近端校准节点（`camera1`）有可用反馈，
   改用近端图像横向误差做横移伺服，同时用里程计保持航向；近端也没有目标时退化为纯航向保持。
 - **灵活触发打散**：走的过程中近端反馈报告目标进入框内并持续 `near_trigger_dwell`，
   追加 `scatter_extra_distance` 的前冲，再原地自转 `scatter_spin_deg`（默认 60°），确保打散。
@@ -318,7 +318,7 @@ SubTree Departure (RunOnce)
    rostopic hz /block_perception/odom_aligned
    ```
 
-   预期约 10 Hz。流程零只依赖里程计，不依赖 `blocks_camera` 或 `camera2`。
+   预期约 10 Hz。流程零只依赖里程计，不依赖 `blocks_camera` 或 `camera1`。
 
 2. **确认 yaw 能反映真实偏航**（第一次上实车做一次）：把车放在出发区，手动推过减速带，
    同时观察：
@@ -426,7 +426,7 @@ roslaunch rescue_control decision.launch tree_file:=$(rospack find rescue_contro
   再直线倒车到能稳定看到目标块的距离（默认 0.7–1.2 m）。
 - **选目标并锁定**：远端 `blocks_camera` + 里程计换成地图点，按“孤立优先 → 距离近 → 置信度高”选。
 - **粗靠近**：追地图点，停在 `approach_standoff`（当前板卡 0.2 m）并对准车头 +x。
-- **近距校准**：独立节点 `near_align_node.py` 用 `camera2` 原始 YOLO 框做图像空间微调；
+- **近距校准**：独立节点 `near_align_node.py` 用 `camera1` 原始 YOLO 框做图像空间微调；
   决策层只消费 `FineAlignFeedback`，做限幅、超时和停车兜底。
 - **确认框内单块**：只有 `require_single=true` 且框内恰好一个目标块、没有危险目标时，
   才置 `ready_to_enclose`。
@@ -468,10 +468,10 @@ MainTree (ReactiveSequence)
    ```
 
    ```bash
-   rostopic hz /camera2/detections
+   rostopic hz /camera1/detections
    ```
 
-   预期分别约 10 Hz、38 Hz、38 Hz。`camera2` 是近处俯视相机，未做坐标转换，只发布原始图像和 YOLO 原始框。
+   预期分别约 10 Hz、38 Hz、38 Hz。`camera1` 的 YOLO 检测同时供远端定位和近端校准使用。
 
 2. 近距校准节点已启动，反馈在发布：
 
@@ -483,7 +483,7 @@ MainTree (ReactiveSequence)
    rostopic hz /decision/fine_align_feedback
    ```
 
-   预期约 20 Hz。节点启动后如果还没有收到任何 `camera2/detections`，不会发布反馈；
+   预期约 20 Hz。节点启动后如果还没有收到任何 `camera1/detections`，不会发布反馈；
    决策层等待 `fine_wait_timeout`（默认 3 s）后会失败重试。
 
 3. 串口桥已启动，实车能收到速度指令（同流程一）。
@@ -557,7 +557,7 @@ roslaunch rescue_control near_align.launch
 | # | 检查项 | 判据 | 结果 |
 |---|---|---|---|
 | 1 | 远端检测频率 | `/block_perception/blocks_camera` ≈ 38 Hz | ☐ |
-| 2 | 近端检测频率 | `/camera2/detections` ≈ 38 Hz | ☐ |
+| 2 | 近端检测频率 | `/camera1/detections` ≈ 38 Hz | ☐ |
 | 3 | 校准反馈频率 | `/decision/fine_align_feedback` ≈ 20 Hz | ☐ |
 | 4 | 流程接力 | 流程一 `flow1_done` 后出现 `flow2_start` | ☐ |
 | 5 | 后退方向 | 车向远离物块方向倒车；日志 `start:` | ☐ |
@@ -597,11 +597,11 @@ roslaunch rescue_control near_align.launch
 1. 启动相机和检测：
 
    ```bash
-   roslaunch rescue_control yolo11_detector.launch camera2_publish_debug_image:=true
+   roslaunch rescue_control yolo11_detector.launch camera1_publish_debug_image:=true
    ```
 
    ```bash
-   rosrun image_view image_view image:=/camera2/debug_image _image_transport:=compressed
+   rosrun image_view image_view image:=/camera1/debug_image _image_transport:=compressed
    ```
 
 2. 把一块 material 物块摆到**框内期望的最终位置**（框中心略靠前），读 debug 图上框的中心；
@@ -649,7 +649,7 @@ roslaunch rescue_control near_align.launch
 #### 2.9.2 先去标定框口（必须先做）
 
 1. 舵机 135° 常态、框内空着，启动相机和 YOLO 调试图；
-2. 打开 `/camera2/debug_image`，读套取框**开口四角**的像素坐标；
+2. 打开 `/camera1/debug_image`，读套取框**开口四角**的像素坐标；
 3. 分别除以 `image_width` / `image_height`，按顺时针顺序填入
    `frame_gate.launch` 的 `frame_u1..frame_v4`；
 4. 放一个 material 在套取位，读它的 bbox 归一化宽度，填 `single_w`；
@@ -705,7 +705,7 @@ roslaunch rescue_control dual_usb_cam.launch
 ```
 
 ```bash
-roslaunch rescue_control yolo11_detector.launch camera2_publish_debug_image:=true
+roslaunch rescue_control yolo11_detector.launch camera1_publish_debug_image:=true
 ```
 
 ```bash
@@ -733,7 +733,7 @@ rostopic echo /decision/frame_gate_feedback
 ```
 
 ```bash
-rqt_image_view /camera2/debug_image
+rqt_image_view /camera1/debug_image
 ```
 
 只调试搜索动作（先把轮子架空；需要框口节点已运行）：
@@ -859,7 +859,7 @@ rostopic echo /decision/cmd_vel
    - `[decision] tree status -> ...`：整树状态。
 2. **看这个节点依赖的数据**：
    - 后退/选块/靠近：`/block_perception/odom_aligned`、`/block_perception/blocks_camera`；
-   - 近距校准：`/camera2/detections`、`/decision/fine_align_feedback`；
+   - 近距校准：`/camera1/detections`、`/decision/fine_align_feedback`；
    - 执行：`/decision/cmd_vel`、`/decision/cmd_servo`、`/vehicle/ack`。
 3. **确认数据是否“新鲜且合理”**：频率对不对、量程对不对、类别对不对、符号对不对。
    数据不对时改参数没有意义。
@@ -938,9 +938,9 @@ rostopic echo /decision/cmd_vel
 
 | 现象 | 先确认 | 可能原因 | 调整 |
 |---|---|---|---|
-| `no FineAlignFeedback after 3.0 s` | `rosnode list` 是否有 `near_align_node`；`rostopic hz /decision/fine_align_feedback`；`rostopic hz /camera2/detections` | 校准节点没起；话题名不一致；camera2 没出检测；工作空间没 source 导致消息类加载失败 | 启动 `near_align.launch`；核对 `fine_align_topic` 与 `feedback_topic`；检查 `camera2_enabled`；`source devel/setup.bash` |
-| `feedback stale` 中途出现 | `near_align` 进程是否还在；`rostopic hz /camera2/detections` | 校准节点崩溃/被杀；相机掉线；检测停发；CPU 卡死 | 修好链路后重跑；决策层已经按 0.3 s 停车，属于保护行为 |
-| `state=no_target` 一直不变 | `/camera2/debug_image` 有没有框；`rostopic echo -n1 /camera2/detections` | 近端相机没看到物块；`target_class_mask` 不对；`min_score` 太高；类别误判 | 调整物块位置/光照；`min_score` 从 0.4 降到 0.3；核对类别；确认 camera2 是近端那一路 |
+| `no FineAlignFeedback after 3.0 s` | `rosnode list` 是否有 `near_align_node`；`rostopic hz /decision/fine_align_feedback`；`rostopic hz /camera1/detections` | 校准节点没起；话题名不一致；camera1 没出检测；工作空间没 source 导致消息类加载失败 | 启动 `near_align.launch`；核对 `fine_align_topic` 与 `feedback_topic`；检查 `camera1` 的采集和检测；`source devel/setup.bash` |
+| `feedback stale` 中途出现 | `near_align` 进程是否还在；`rostopic hz /camera1/detections` | 校准节点崩溃/被杀；相机掉线；检测停发；CPU 卡死 | 修好链路后重跑；决策层已经按 0.3 s 停车，属于保护行为 |
+| `state=no_target` 一直不变 | `/camera1/debug_image` 有没有框；`rostopic echo -n1 /camera1/detections` | 近端相机没看到物块；`target_class_mask` 不对；`min_score` 太高；类别误判 | 调整物块位置/光照；`min_score` 从 0.4 降到 0.3；核对类别；检查物块是否进入 camera1 的近端图像区域 |
 | `state=centering`，误差长期不收敛 | `[near_align]` 的 `err`；`[FineAlign]` 的 `raw/cmd` | K 增益太小；死区太大；决策层限幅把速度压太小 | 提高 `k_vx_v`/`k_vy_u` 到 0.3–0.5；减小 `deadband`；提高 `fine_vx_max/fine_vy_max` 到 0.10 |
 | 有速度指令但车不动 | `/decision/cmd_vel` 是否有 `linear.y`；车是否支持横移 | 底盘不支持横移；串口桥/下位机丢指令；限幅后速度太小 | 先确认横移能力；必要时把横移改成原地转+前进；检查限幅 |
 | 方向反了（越调越远） | `err` 符号与车实际移动方向 | `k_vy_u` 或 `k_vx_v` 符号反了；相机装斜 | 按 2.7 重新标符号；斜装时填非对角项 |
@@ -982,7 +982,7 @@ rostopic echo /decision/cmd_vel
 
 | 步骤 | 目标 | 主要参数 | 观察 |
 |---|---|---|---|
-| 1 | 链路正常 | 不调参 | odom/blocks/camera2/feedback/cmd_vel/ack 频率与数值 |
+| 1 | 链路正常 | 不调参 | odom/blocks/camera1/feedback/cmd_vel/ack 频率与数值 |
 | 2 | 后退能停对位置 | `backoff_view_range_*`、`backoff_view_lateral`、`backoff_view_stable`、`backoff_max_distance` | `view candidate` 的 count/nearest；`backed` 距离 |
 | 3 | 选块合理 | `target_class_mask`、`target_min_conf`、`target_range_*`、`target_corridor_deg`、`isolation_radius` | `total/valid/in_range_corridor`；候选 `neighbors/score` |
 | 4 | 粗靠近稳 | `approach_speed`、`approach_gain`、`approach_max_wz`、`approach_standoff`、`align_tol_deg`、`align_dwell`、`lock_gate` | `range/bearing/lock_age` |
@@ -1038,7 +1038,7 @@ rostopic echo /decision/cmd_vel
 ### 3.11 诊断命令速查
 
 ```bash
-rostopic hz /block_perception/odom_aligned /block_perception/blocks_camera /camera2/detections /decision/fine_align_feedback
+rostopic hz /block_perception/odom_aligned /block_perception/blocks_camera /camera1/detections /decision/fine_align_feedback
 ```
 
 ```bash
@@ -1046,7 +1046,7 @@ rostopic echo -n1 /block_perception/blocks_camera
 ```
 
 ```bash
-rostopic echo -n1 /camera2/detections
+rostopic echo -n1 /camera1/detections
 ```
 
 ```bash
@@ -1066,14 +1066,14 @@ rqt_graph
 ```
 
 ```bash
-rosrun image_view image_view image:=/camera2/debug_image _image_transport:=compressed
+rosrun image_view image_view image:=/camera1/debug_image _image_transport:=compressed
 ```
 
 复现问题时建议先录一段 bag，重点录：`/block_perception/odom_aligned`、`/block_perception/blocks_camera`、
-`/camera2/detections`、`/decision/fine_align_feedback`、`/decision/cmd_vel`、`/decision/cmd_servo`、`/vehicle/ack`。
+`/camera1/detections`、`/decision/fine_align_feedback`、`/decision/cmd_vel`、`/decision/cmd_servo`、`/vehicle/ack`。
 
 ```bash
-rosbag record -O flow2_debug.bag /block_perception/odom_aligned /block_perception/blocks_camera /camera2/detections /decision/fine_align_feedback /decision/cmd_vel /decision/cmd_servo /vehicle/ack
+rosbag record -O flow2_debug.bag /block_perception/odom_aligned /block_perception/blocks_camera /camera1/detections /decision/fine_align_feedback /decision/cmd_vel /decision/cmd_servo /vehicle/ack
 ```
 
 ### 3.12 越障出发阶段
@@ -1095,7 +1095,7 @@ rosbag record -O flow2_debug.bag /block_perception/odom_aligned /block_perceptio
 
 | 现象 | 先确认 | 可能原因 | 调整 |
 |---|---|---|---|
-| 远端丢失后没有 `near servo` | `/decision/fine_align_feedback` 是否有、`near_align` 是否在跑；`/camera2/detections` 是否有目标 | 校准节点没启动；近端没看到目标；反馈过期 | 启动 `near_align`；检查 `camera2` 视野/遮挡；确认触发区参数 |
+| 远端丢失后没有 `near servo` | `/decision/fine_align_feedback` 是否有、`near_align` 是否在跑；`/camera1/detections` 是否有目标 | 校准节点没启动；近端没看到目标；反馈过期 | 启动 `near_align`；检查 `camera1` 视野/遮挡；确认触发区参数 |
 | 近端接管后横向修正方向反了 | `err_u` 与车实际横移方向 | `near_lateral_gain` 符号反了 | 把 `near_lateral_gain` 改成负值（或检查相机安装方向） |
 | 近端接管但车明显画龙 | `err_u` 是否在 0 附近抖动；`near_max_vy` | 增益太大；检测框抖动；死区太小 | 降低 `near_lateral_gain`、`near_max_vy`；增大 `near_vy_deadband` |
 | `near target in frame` 一直不出现 | 近端日志 `in_frame`；目标在图像中的位置 | 触发区太窄（`trigger_u_tol` / `trigger_v_tol`）；目标偏出区域；近端横向修正不够快 | 放宽触发区；提高 `near_lateral_gain`/`near_max_vy`；必要时放慢 `cruise_speed` |
@@ -1169,7 +1169,7 @@ rosbag record -O flow2_debug.bag /block_perception/odom_aligned /block_perceptio
 ### 4.3 流程一：巡航与航向伺服
 
 **思路**：流程一的职责是“从发车点直冲中心区”。远端 `blocks_camera` 可见时用整堆质心方位修正航向；
-远端丢失后，用近端 `camera2` 的横向误差继续修正，同时用里程计保持航向；近端也无效时退化为纯航向保持。
+远端丢失后，用近端 `camera1` 的横向误差继续修正，同时用里程计保持航向；近端也无效时退化为纯航向保持。
 末端有两个条件：近端目标进入框内并持续一小段时间，就追加一段前冲 + 固定角度自转来打散；
 如果始终没触发，才用里程计直线位移作为最后保底。相机光轴与车头有固定夹角，用一个偏角参数把方位转到车体系。
 
@@ -1306,7 +1306,7 @@ rosbag record -O flow2_debug.bag /block_perception/odom_aligned /block_perceptio
 
 ### 4.10 近距校准算法节点（`near_align.launch`）
 
-**思路**：近端相机（camera2，俯视）没有外参换算，所以不做像素到米的投影，而是在**归一化图像坐标**里
+**思路**：近端校准直接使用共用相机的检测，在**归一化图像坐标**里
 定义一个“框内目标区域”，把选中目标框的锚点调到区域中心。误差经一个可配置的 2×2 增益矩阵
 映射成车体速度建议：横移纠横向误差，前后纠纵向误差；相机装斜时填非对角项即可适配，不用改代码。
 `ready_to_enclose` 不是“误差够小”一个条件，而是“锚点在区域内 + 框内恰好一个目标块 + 没有危险目标 + 持续一段时间”。
@@ -1315,7 +1315,7 @@ rosbag record -O flow2_debug.bag /block_perception/odom_aligned /block_perceptio
 
 | 参数 | 默认 | 解析 |
 |---|---|---|
-| `detections_topic` | `/camera2/detections` | 近端相机原始 YOLO 框话题（`Detection2DArray`，含 `image_width/height` 与像素框） |
+| `detections_topic` | `/camera1/detections` | 近端相机原始 YOLO 框话题（`Detection2DArray`，含 `image_width/height` 与像素框） |
 | `feedback_topic` | `/decision/fine_align_feedback` | 发布给决策层的话题，必须与 `decision.launch` 的 `fine_align_topic` 一致 |
 
 **B. 类别与质量过滤**

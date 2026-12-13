@@ -14,4 +14,5 @@ float32 wz              # 建议角速度，俯视逆时针为正，rad/s
 float32 err_u           # 归一化图像横向误差：目标锚点 - 区域中心
 float32 err_v           # 归一化图像纵向误差
 float32 confidence      # 0..1，估计质量
+int16 target_class_id    # 当前对准目标类别；-1 表示没有目标
 string state            # 调试状态：centering / ready / multi / no_target ...

@@ -140,6 +140,7 @@ void WorldModel::onFineAlign(const FineAlignFeedbackConstPtr& msg)
   fine_align_.err_u = msg->err_u;
   fine_align_.err_v = msg->err_v;
   fine_align_.confidence = msg->confidence;
+  fine_align_.target_class_id = msg->target_class_id;
   fine_align_.state = msg->state;
   fine_align_.received = true;
   fine_align_.last_rx = std::chrono::steady_clock::now();
@@ -173,6 +174,8 @@ void WorldModel::onFrameGate(const FrameGateFeedbackConstPtr& msg)
   frame_gate_.adjust_vy = msg->adjust_vy;
   frame_gate_.keeper_u = msg->keeper_u;
   frame_gate_.keeper_v = msg->keeper_v;
+  frame_gate_.keeper_class_id = msg->keeper_class_id;
+  frame_gate_.detection_seq = msg->detection_seq;
   frame_gate_.other_u = msg->other_u;
   frame_gate_.other_v = msg->other_v;
   frame_gate_.confidence = msg->confidence;

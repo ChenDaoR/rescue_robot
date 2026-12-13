@@ -7,11 +7,11 @@
 
 ## 双 USB 相机节点 `dual_usb_cam_node`
 
-- 一个节点同时管理两路相机，每路一个独立的 `usb_cam::UsbCam` 实例和一个独立采集线程。
+- 实车默认只启动 `camera1`。相机节点和检测节点均可通过 `camera2_enabled:=true` 恢复可选第二路。
 - 直接使用 `usb_cam` 的内部采集实现（V4L2 + FFmpeg 解码），不自行封装 V4L2 / `cv::VideoCapture`。
 - 通过 `image_transport::CameraPublisher` 同时发布图像与 `camera_info`，支持 `image_transport` 的压缩传输插件。
 
-话题（`<camera_name>` 由 launch 参数决定，默认 `camera1` / `camera2`）：
+话题（`<camera_name>` 由 launch 参数决定，默认启用的相机名是 `camera1`）：
 
 | 话题 | 类型 |
 |---|---|
@@ -38,12 +38,12 @@ source devel/setup.bash
 ### 运行
 
 ```bash
-# 默认 /dev/video0 与 /dev/video2
+# 默认 /dev/video0
 roslaunch rescue_control dual_usb_cam.launch
 
-# 覆盖任意参数
+# 只有调试两路设备时才显式启动第二路
 roslaunch rescue_control dual_usb_cam.launch \
-  camera1_device:=/dev/video0 camera2_device:=/dev/video4 \
+  camera1_device:=/dev/video0 camera2_enabled:=true camera2_device:=/dev/video4 \
   camera1_width:=1280 camera1_height:=720 camera1_pixel_format:=mjpeg
 ```
 
@@ -112,7 +112,7 @@ v4l2-ctl -d /dev/video0 --get-fmt-video
 ### 验证
 
 ```bash
-rostopic hz /camera1/image_raw /camera2/image_raw
+rostopic hz /camera1/image_raw
 rqt_image_view /camera1/image_raw
 rosrun image_transport republish raw in:=/camera1/image_raw compressed out:=/camera1/image_raw
 ```
@@ -140,7 +140,7 @@ rosrun camera_calibration cameracalibrator.py --size 8x6 --square 0.025 \
 
 订阅两路相机图像，逐帧做 NPU 推理并发布检测结果。每路相机一个独立的 `rknn_app_context` 与独立回调线程，互不阻塞。
 
-话题（`<camera_name>` 由参数决定，默认 `camera1` / `camera2`）：
+话题（`<camera_name>` 由参数决定，默认只启用 `camera1`）：
 
 | 话题 | 类型 | 说明 |
 |---|---|---|
@@ -169,7 +169,7 @@ rosrun camera_calibration cameracalibrator.py --size 8x6 --square 0.025 \
 调试时打开：
 
 ```bash
-roslaunch rescue_control yolo11_detector.launch camera1_publish_debug_image:=true camera2_publish_debug_image:=true
+roslaunch rescue_control yolo11_detector.launch camera1_publish_debug_image:=true
 ```
 
 ```bash
@@ -318,7 +318,7 @@ rosrun rescue_control field_motion_test.py
 | 流程 | 文件 | 行为 |
 |---|---|---|
 | 零 | `bt/flows/departure.xml` | 越障出发：低速直行 + `odom_aligned` 航向闭环；大偏差时停车→原地转正→再走，过坎后交给流程一 |
-| 一 | `bt/flows/charge_center.xml` + `bt/flows/scatter_slam.xml` | 视觉伺服直行冲向中心区：远端 `blocks_camera` 修正航向；远端丢失后切 `camera2` 近端横向伺服；近端目标进入框内时追加前冲打散；结束后由 `ScatterSlam` 抬框 90°→落平 135° 补一次打散 |
+| 一 | `bt/flows/charge_center.xml` + `bt/flows/scatter_slam.xml` | 朝中心区行驶时用 `blocks_camera` 修正航向，远端定位丢失后用同一相机的近端反馈横移，近端目标进入框内时追加前冲打散 |
 | 二 | `bt/flows/capture_blocks.xml` | 原地回正流程一自转的航向 → 直线后退到观测位（兼作扫描）→ 选目标并锁定 → 粗靠近 → 框口数量判定与自适应搜索（微调 / 前推打散 / 后退重找）→ 近距校准 → 确认框内单块 → 舵机 90° 抬起 → 160° 落下框住 |
 | 备用 | `bt/flows/lift_frame.xml` | 单独把框抬到 90°（2 号舵机），用于机构自检；正式树在流程二末尾直接调用 `ServoSet` |
 
@@ -449,14 +449,14 @@ string state
 等待 `fine_stop_settle` 后返回成功，随后执行抬框/落框。校准节点掉线或反馈超时会直接失败，
 重试次数用尽后树进入失败，不会盲走。
 
-启动近距校准节点（`camera2` 是近处俯视相机，未做坐标转换，只发布原始图像和原始 YOLO 框）：
+远端定位和近端校准共用 `/camera1/detections`。近端校准从图像下部筛选候选，`near_min_v` 是归一化图像纵坐标下限，默认 0.52。落框后观察邻块用 `decision.launch` 中的 `post_enclose_min_v`。相机视角改变后，按 `camera1` 的画面核对近距锚点、框口四角和落框后观察区。
 
 ```bash
 roslaunch rescue_control near_align.launch
 ```
 
 ```bash
-# 实机标定“框内目标区域”：把物块摆到框内目标位置，看 /camera2/debug_image 的框中心
+# 实机标定“框内目标区域”：把物块摆到框内目标位置，看 /camera1/debug_image 的框中心
 roslaunch rescue_control near_align.launch u_center:=0.5 v_center:=0.5 u_tol:=0.05 v_tol:=0.06
 ```
 
@@ -464,7 +464,7 @@ roslaunch rescue_control near_align.launch u_center:=0.5 v_center:=0.5 u_tol:=0.
 相机装斜或需要更复杂的策略时，直接改 `near_align_node.py` 或另写一个节点发布同样的消息，
 行为树和 decision_node 不用改。
 
-**框口数量判定与自适应搜索**：独立节点 `frame_gate_node.py` 消费 `/camera2/detections`，
+**框口数量判定与自适应搜索**：独立节点 `frame_gate_node.py` 消费 `/camera1/detections`，
 按 135° 时标定的框口多边形和完整 bbox（计入物块体积）判断框内目标数，发布
 `rescue_control/FrameGateFeedback`（`suitable`、`separable`、`inside_target_count`、微调方向等）。
 `AdaptiveCaptureSearch` 按反馈执行：只框一块直接成功；两块有缝就微调；

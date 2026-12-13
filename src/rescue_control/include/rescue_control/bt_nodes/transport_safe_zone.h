@@ -23,6 +23,7 @@ namespace rescue_control
 //   kFineAlign 用 near_align 反馈把物块对到框中心（类似流程二 FineAlign）；
 //   kPush      沿入口方向低速前推，按里程计位移判定推进完成；
 //   kHandoff   后退一小段，交给流程二重新搜索。
+//   可选回场：交接后回到中心区本方一侧，朝向中心后再交给搜索。
 //
 // 失败：里程计失效、路线无效、对位超时、推进超时/卡住 → FAILURE。
 class TransportToSafeZone : public BT::StatefulActionNode
@@ -51,12 +52,16 @@ private:
     kPush,
     kPushSettle,
     kHandoff,
+    kReturnToCenter,
+    kRotateToCenter,
+    kCenterSettle,
     kDone
   };
 
   void publish(double vx, double vy, double wz);
   void publishZero();
   void sendServo(double angle_deg);
+  void restartCompletion(std::chrono::steady_clock::time_point now);
   BT::NodeStatus fail(const std::string& reason);
   // 记录推进起点并进入 kPush；对中完成后调用。
   BT::NodeStatus beginPush();
@@ -99,6 +104,8 @@ private:
   double handoff_distance_ = 0.45;
   double handoff_speed_ = 0.15;
   double handoff_settle_ = 0.2;
+  bool return_to_center_ = false;
+  double center_return_offset_ = 0.35;
   double odom_timeout_ = 0.5;
   double timeout_ = 40.0;
 
@@ -120,6 +127,7 @@ private:
   bool stable_started_ = false;
   bool pre_push_started_ = false;
   bool handoff_done_ = false;
+  bool delivery_committed_ = false;
 };
 
 }  // namespace rescue_control

@@ -115,12 +115,18 @@ BT::PortsList TransportToSafeZone::providedPorts()
                                  "handoff reverse speed, m/s"),
            BT::InputPort<double>("handoff_settle", 0.2,
                                  "settle after handoff reverse, s"),
+           BT::InputPort<bool>("return_to_center", false,
+                               "return toward the field center after handoff"),
+           BT::InputPort<double>("center_return_offset", 0.35,
+                                 "stop this far from center on our side, m"),
            BT::InputPort<double>("odom_timeout", 0.5,
                                  "max accepted odometry age, s"),
            BT::InputPort<double>("timeout", 40.0,
                                  "overall transport timeout, s"),
            BT::OutputPort<bool>("zone_valid",
                                 "true once the own safe-zone rectangle is known"),
+           BT::OutputPort<bool>("delivery_push_complete",
+                                "first delivery reached its push distance"),
            BT::OutputPort<double>("zone_x_min", "own safe-zone map x min"),
            BT::OutputPort<double>("zone_x_max", "own safe-zone map x max"),
            BT::OutputPort<double>("zone_y_min", "own safe-zone map y min"),
@@ -129,6 +135,17 @@ BT::PortsList TransportToSafeZone::providedPorts()
 
 BT::NodeStatus TransportToSafeZone::onStart()
 {
+  if (delivery_committed_)
+  {
+    if (phase_ == Phase::kDone)
+    {
+      return BT::NodeStatus::SUCCESS;
+    }
+    // 主树守卫暂停后，同一个首轮实例从已完成投放的阶段继续。
+    restartCompletion(std::chrono::steady_clock::now());
+    return BT::NodeStatus::RUNNING;
+  }
+
   auto need = [this](const char* key, auto& out) {
     if (!getInput(key, out))
     {
@@ -169,6 +186,8 @@ BT::NodeStatus TransportToSafeZone::onStart()
       !need("handoff_distance", handoff_distance_) ||
       !need("handoff_speed", handoff_speed_) ||
       !need("handoff_settle", handoff_settle_) ||
+      !need("return_to_center", return_to_center_) ||
+      !need("center_return_offset", center_return_offset_) ||
       !need("odom_timeout", odom_timeout_) ||
       !need("timeout", timeout_))
   {
@@ -268,6 +287,18 @@ BT::NodeStatus TransportToSafeZone::onRunning()
     return BT::NodeStatus::SUCCESS;
   }
 
+  if (delivery_committed_ && !world_->odomFresh(odom_timeout_))
+  {
+    restartCompletion(now);
+    if (secondsSince(last_log_) >= 1.0)
+    {
+      last_log_ = now;
+      ROS_WARN("[TransportToSafeZone:%s] first push completed; waiting for "
+               "odometry to finish the return", name().c_str());
+    }
+    return BT::NodeStatus::RUNNING;
+  }
+
   if (secondsSince(start_time_) >= timeout_)
   {
     return fail("transport timeout");
@@ -339,11 +370,14 @@ BT::NodeStatus TransportToSafeZone::onRunning()
         return fail("initial odometry yaw unavailable");
       }
       const double start_chassis_map_yaw = world_->initialChassisYaw();
+      const auto center_return_offset = return_to_center_
+          ? std::make_optional(center_return_offset_) : std::nullopt;
       plan_ = planSafeZoneRoute(field.spawn_id, field.safe_zone,
                                 target_class_, stage_distance_, push_distance_,
                                 sub_area_offset_, zone_margin_,
                                 start_chassis_map_yaw,
-                                map_rotation_deg_ * kDegToRad);
+                                map_rotation_deg_ * kDegToRad,
+                                center_return_offset);
       if (!plan_.valid)
       {
         return fail("route invalid: " + plan_.reason);
@@ -375,30 +409,35 @@ BT::NodeStatus TransportToSafeZone::onRunning()
     }
 
     case Phase::kRotateToEntry:
+    case Phase::kRotateToCenter:
     {
+      const bool returning = phase_ == Phase::kRotateToCenter;
+      const char* destination = returning ? "center" : "entry";
       if (!world_->odomFresh(odom_timeout_))
       {
-        return fail("odometry stale during staging rotation");
+        return fail(std::string("odometry stale during rotation toward ") +
+                    destination);
       }
-      const double yaw_err = wrapPi(plan_.entry_yaw_map - chassisYaw());
+      const double goal_yaw = returning ? plan_.center_return.yaw
+                                        : plan_.entry_yaw_map;
+      const double yaw_err = wrapPi(goal_yaw - chassisYaw());
       const double yaw_tol_rad = yaw_tol_deg_ * kDegToRad;
       if (std::fabs(yaw_err) <= yaw_tol_rad)
       {
         publishZero();
         stable_started_ = false;
-        // 位置和朝向都到位，停稳后切 100° 推入。
         phase_start_ = now;
-        phase_ = Phase::kPoseSettle;
-        ROS_INFO("[TransportToSafeZone:%s] entry yaw reached: err=%+.1f deg; "
-                 "settle before push", name().c_str(), yaw_err * 180.0 / kPi);
+        phase_ = returning ? Phase::kCenterSettle : Phase::kPoseSettle;
+        ROS_INFO("[TransportToSafeZone:%s] %s yaw reached: err=%+.1f deg",
+                 name().c_str(), destination, yaw_err * 180.0 / kPi);
         return BT::NodeStatus::RUNNING;
       }
       if (secondsSince(phase_start_) >= align_timeout_)
       {
         char reason[128];
         std::snprintf(reason, sizeof(reason),
-                      "staging rotate timeout yaw_err=%+.1f deg",
-                      yaw_err * 180.0 / kPi);
+                      "rotation toward %s timed out: yaw_err=%+.1f deg",
+                      destination, yaw_err * 180.0 / kPi);
         return fail(reason);
       }
       const double wz = std::clamp(transport_yaw_gain_ * yaw_err,
@@ -407,22 +446,26 @@ BT::NodeStatus TransportToSafeZone::onRunning()
       if (secondsSince(last_log_) >= 0.3)
       {
         last_log_ = now;
-        ROS_INFO("[TransportToSafeZone:%s] rotate to entry: yaw_err=%+.1f "
-                 "deg cmd wz=%.3f", name().c_str(), yaw_err * 180.0 / kPi,
-                 wz);
+        ROS_INFO("[TransportToSafeZone:%s] rotate toward %s: yaw_err=%+.1f "
+                 "deg cmd wz=%.3f", name().c_str(), destination,
+                 yaw_err * 180.0 / kPi, wz);
       }
       return BT::NodeStatus::RUNNING;
     }
 
     case Phase::kTranslate:
+    case Phase::kReturnToCenter:
     {
+      const bool returning = phase_ == Phase::kReturnToCenter;
+      const char* destination = returning ? "center waypoint" : "staging point";
+      const Pose2D& goal = returning ? plan_.center_return : plan_.stage;
       if (!world_->odomFresh(odom_timeout_))
       {
-        return fail("odometry stale during translation");
+        return fail(std::string("odometry stale on the way to ") + destination);
       }
       const OdomInfo& odom = world_->odom();
-      const double ex = plan_.stage.x - odom.x;
-      const double ey = plan_.stage.y - odom.y;
+      const double ex = goal.x - odom.x;
+      const double ey = goal.y - odom.y;
       const double dist = std::hypot(ex, ey);
       if (dist <= pos_tol_)
       {
@@ -436,10 +479,10 @@ BT::NodeStatus TransportToSafeZone::onRunning()
           publishZero();
           // 位置到位，转到入口朝向阶段重新计时。
           phase_start_ = now;
-          phase_ = Phase::kRotateToEntry;
-          ROS_INFO("[TransportToSafeZone:%s] staging position reached: "
-                   "err=(%+.3f, %+.3f) m; start entry rotation", name().c_str(),
-                   ex, ey);
+          phase_ = returning ? Phase::kRotateToCenter : Phase::kRotateToEntry;
+          ROS_INFO("[TransportToSafeZone:%s] %s reached: "
+                   "err=(%+.3f, %+.3f) m; start rotation", name().c_str(),
+                   destination, ex, ey);
           return BT::NodeStatus::RUNNING;
         }
         publishZero();
@@ -451,7 +494,8 @@ BT::NodeStatus TransportToSafeZone::onRunning()
       {
         char reason[128];
         std::snprintf(reason, sizeof(reason),
-                      "staging translate timeout err=(%+.3f, %+.3f) m", ex, ey);
+                      "translation to %s timed out: err=(%+.3f, %+.3f) m",
+                      destination, ex, ey);
         return fail(reason);
       }
 
@@ -470,7 +514,7 @@ BT::NodeStatus TransportToSafeZone::onRunning()
           std::clamp(speed * ux, -transport_speed_, transport_speed_);
       const double vy =
           std::clamp(speed * uy, -transport_speed_, transport_speed_);
-      // 平移阶段不转：先到位，之后单独原地转到入口朝向。
+      // 平移到位后再单独原地转向。
       publish(vx, vy, 0.0);
       if (secondsSince(last_log_) >= 0.3)
       {
@@ -598,6 +642,11 @@ BT::NodeStatus TransportToSafeZone::onRunning()
       if (progress >= push_distance_)
       {
         publishZero();
+        if (return_to_center_)
+        {
+          delivery_committed_ = true;
+          setOutput("delivery_push_complete", true);
+        }
         phase_start_ = now;
         phase_ = Phase::kPushSettle;
         ROS_INFO("[TransportToSafeZone:%s] push done: %.3f / %.3f m",
@@ -668,6 +717,16 @@ BT::NodeStatus TransportToSafeZone::onRunning()
         publishZero();
         if (secondsSince(phase_start_) >= handoff_settle_)
         {
+          if (return_to_center_)
+          {
+            stable_started_ = false;
+            phase_start_ = now;
+            phase_ = Phase::kReturnToCenter;
+            ROS_INFO("[TransportToSafeZone:%s] delivered; returning to "
+                     "(%.3f, %.3f)", name().c_str(), plan_.center_return.x,
+                     plan_.center_return.y);
+            return BT::NodeStatus::RUNNING;
+          }
           phase_ = Phase::kDone;
           ROS_INFO("[TransportToSafeZone:%s] transport done in %.2f s; "
                    "handing back to flow2 search", name().c_str(),
@@ -698,6 +757,17 @@ BT::NodeStatus TransportToSafeZone::onRunning()
       return BT::NodeStatus::RUNNING;
     }
 
+    case Phase::kCenterSettle:
+      publishZero();
+      if (secondsSince(phase_start_) >= pose_settle_)
+      {
+        phase_ = Phase::kDone;
+        ROS_INFO("[TransportToSafeZone:%s] back near center; start search",
+                 name().c_str());
+        return BT::NodeStatus::SUCCESS;
+      }
+      return BT::NodeStatus::RUNNING;
+
     case Phase::kDone:
       return BT::NodeStatus::SUCCESS;
   }
@@ -714,7 +784,10 @@ void TransportToSafeZone::onHalted()
              name().c_str(), secondsSince(start_time_),
              static_cast<int>(phase_));
   }
-  phase_ = Phase::kDone;
+  if (!delivery_committed_)
+  {
+    phase_ = Phase::kDone;
+  }
 }
 
 void TransportToSafeZone::publish(double vx, double vy, double wz)
@@ -764,8 +837,27 @@ BT::NodeStatus TransportToSafeZone::beginPush()
   return BT::NodeStatus::RUNNING;
 }
 
+void TransportToSafeZone::restartCompletion(
+    std::chrono::steady_clock::time_point now)
+{
+  publishZero();
+  if (phase_ == Phase::kRotateToCenter || phase_ == Phase::kCenterSettle)
+  {
+    phase_ = Phase::kReturnToCenter;
+  }
+  start_time_ = phase_start_ = now;
+  stable_started_ = false;
+}
+
 BT::NodeStatus TransportToSafeZone::fail(const std::string& reason)
 {
+  if (delivery_committed_)
+  {
+    restartCompletion(std::chrono::steady_clock::now());
+    ROS_WARN("[TransportToSafeZone:%s] first push completed; retrying "
+             "handoff or return: %s", name().c_str(), reason.c_str());
+    return BT::NodeStatus::RUNNING;
+  }
   publishZero();
   phase_ = Phase::kDone;
   ROS_ERROR("[TransportToSafeZone:%s] failure: %s", name().c_str(),

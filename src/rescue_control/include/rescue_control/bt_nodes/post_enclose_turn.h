@@ -12,7 +12,7 @@ namespace rescue_control
 {
 
 // 落框后的鲁棒性微转。
-// 160° 框住后观察 camera2 原始检测：若视野里还有其他物块，朝这些物块
+// 160° 框住后观察相机图像近端区域：若还有其他物块，朝这些物块
 // 质心的相反方向自转一个固定小角度，避免框边蹭到邻块把车撑起；
 // 视野里没有其他物块（或检测/里程计不可用）时直接跳过。
 // 套取已经完成，本节点只做尽力而为的修正，任何异常都不让流程二失败。
@@ -53,6 +53,7 @@ private:
   int class_mask_ = 15;
   double center_u_ = 0.5;
   double center_v_ = 0.77;
+  double min_v_ = 0.52;
   double direction_deadband_ = 0.02;
   double turn_deg_ = 6.0;
   double turn_wz_ = 0.25;

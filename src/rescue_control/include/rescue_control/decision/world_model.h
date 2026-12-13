@@ -52,6 +52,7 @@ struct FineAlignInfo
   double err_u = 0.0;
   double err_v = 0.0;
   double confidence = 0.0;
+  int target_class_id = -1;
   std::string state;
   bool received = false;
   std::chrono::steady_clock::time_point last_rx{};
@@ -73,6 +74,8 @@ struct FrameGateInfo
   double adjust_vy = 0.0;
   double keeper_u = 0.0;
   double keeper_v = 0.0;
+  int keeper_class_id = -1;
+  uint64_t detection_seq = 0;
   double other_u = 0.0;
   double other_v = 0.0;
   double confidence = 0.0;
@@ -130,10 +133,10 @@ public:
   // 检测帧序号：每收到一帧自增，搜索节点用它在观察窗口内按帧计数。
   uint64_t blocksSeq() const { return blocks_seq_; }
 
-  // 最近一帧 camera2 原始检测（近端相机，不做坐标转换）。
+  // 最近一帧原始检测，供近端动作按图像区域筛选。
   const Detection2DArrayConstPtr& nearBlocks() const { return near_blocks_; }
   bool nearBlocksFresh(double max_age_s) const;
-  // camera2 检测帧序号，供观察窗口按帧计数。
+  // 原始检测帧序号，供观察窗口按帧计数。
   uint64_t nearBlocksSeq() const { return near_blocks_seq_; }
 
   // 最近一次近距校准反馈。没有收到过时 received=false。

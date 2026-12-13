@@ -32,6 +32,7 @@ private:
   const WorldModel* world_;
   double feedback_timeout_ = 0.4;
   double wait_timeout_ = 0.5;
+  int required_class_ = -1;
   std::chrono::steady_clock::time_point start_time_;
   std::chrono::steady_clock::time_point wait_start_;
   std::chrono::steady_clock::time_point last_log_;

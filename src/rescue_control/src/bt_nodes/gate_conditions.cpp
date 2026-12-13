@@ -28,13 +28,16 @@ BT::PortsList GateCondition::providedPorts()
   return { BT::InputPort<double>("feedback_timeout", 0.4,
                                  "max accepted frame gate feedback age, s"),
            BT::InputPort<double>("wait_timeout", 0.5,
-                                 "max wait for a fresh frame gate sample, s") };
+                                 "max wait for a fresh frame gate sample, s"),
+           BT::InputPort<int>("required_class", -1,
+                              "required keeper class, -1 allows any") };
 }
 
 BT::NodeStatus GateCondition::onStart()
 {
   if (!getInput("feedback_timeout", feedback_timeout_) ||
-      !getInput("wait_timeout", wait_timeout_))
+      !getInput("wait_timeout", wait_timeout_) ||
+      !getInput("required_class", required_class_))
   {
     ROS_ERROR("[%s:%s] missing input port", label(), name().c_str());
     return BT::NodeStatus::FAILURE;
@@ -71,7 +74,8 @@ BT::NodeStatus GateCondition::onRunning()
                name().c_str());
       return BT::NodeStatus::FAILURE;
     }
-    if (matches(gate))
+    if (matches(gate) &&
+        (required_class_ < 0 || gate.keeper_class_id == required_class_))
     {
       ROS_INFO("[%s:%s] true: state=%s inside=%d partial=%d other=%d gap=%+.3f",
                label(), name().c_str(), gate.state.c_str(),

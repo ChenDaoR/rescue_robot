@@ -41,6 +41,8 @@ BT::PortsList SearchForTarget::providedPorts()
 {
   return { BT::InputPort<int>("class_mask", 1,
                               "target class bitmask, bit class_id"),
+           BT::InputPort<int>("required_class", -1,
+                              "required near target class, -1 allows any"),
            BT::InputPort<double>("min_conf", 0.5,
                                  "minimum detection confidence"),
            BT::InputPort<double>("range_min", 0.5,
@@ -125,6 +127,7 @@ BT::NodeStatus SearchForTarget::onStart()
   };
 
   if (!need("class_mask", filter_.class_mask) ||
+      !need("required_class", required_class_) ||
       !need("min_conf", filter_.min_conf) ||
       !need("range_min", filter_.range_min) ||
       !need("range_max", filter_.range_max) ||
@@ -678,7 +681,8 @@ bool SearchForTarget::nearTargetPresent() const
     return false;
   }
   const FineAlignInfo& feedback = world_->fineAlign();
-  return feedback.valid && feedback.confidence >= near_min_conf_;
+  return feedback.valid && feedback.confidence >= near_min_conf_ &&
+         (required_class_ < 0 || feedback.target_class_id == required_class_);
 }
 
 bool SearchForTarget::nearSuppressed() const

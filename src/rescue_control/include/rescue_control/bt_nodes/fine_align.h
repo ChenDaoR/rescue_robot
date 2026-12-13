@@ -52,6 +52,7 @@ private:
   double vy_max_ = 0.08;
   double wz_max_ = 0.5;
   double min_confidence_ = 0.0;
+  int required_class_ = -1;
   double stop_settle_ = 0.2;
   double forbidden_dwell_ = 0.3;
   double odom_timeout_ = 0.5;

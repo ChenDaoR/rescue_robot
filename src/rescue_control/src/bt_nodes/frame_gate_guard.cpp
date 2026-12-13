@@ -32,6 +32,9 @@ BT::PortsList FrameGateGuard::providedPorts()
                                  "observation window before deciding, s"),
            BT::InputPort<int>("min_suitable", 2,
                               "min suitable samples needed inside the window"),
+           BT::InputPort<int>("required_class", -1,
+                              "require this keeper class in distinct detections; "
+                              "-1 uses the standard confirmation"),
            BT::InputPort<double>("timeout", 3.0,
                                  "overall wait for frame gate feedback, s") };
 }
@@ -41,6 +44,7 @@ BT::NodeStatus FrameGateGuard::onStart()
   if (!getInput("feedback_timeout", feedback_timeout_) ||
       !getInput("window", window_) ||
       !getInput("min_suitable", min_suitable_) ||
+      !getInput("required_class", required_class_) ||
       !getInput("timeout", timeout_))
   {
     ROS_ERROR("[FrameGateGuard:%s] missing input port", name().c_str());
@@ -64,6 +68,7 @@ BT::NodeStatus FrameGateGuard::onStart()
   last_rx_seen_ = {};
   have_rx_ = false;
   suitable_hits_ = 0;
+  last_counted_detection_ = 0;
   last_suitable_ = {};
   have_suitable_ = false;
 
@@ -90,6 +95,13 @@ BT::NodeStatus FrameGateGuard::onRunning()
   }
 
   const FrameGateInfo& gate = world_->frameGate();
+  const int in_frame = static_cast<int>(gate.inside_target_count) +
+                       static_cast<int>(gate.partial_target_count);
+  const bool strict = required_class_ >= 0;
+  const bool strict_single = gate.valid && gate.frame_known && gate.suitable &&
+      !gate.forbidden_blocked && in_frame == 1 &&
+      gate.inside_other_count == 0 && gate.keeper_class_id == required_class_ &&
+      gate.detection_seq != 0;
   if (!have_rx_ || gate.last_rx != last_rx_seen_)
   {
     have_rx_ = true;
@@ -103,8 +115,6 @@ BT::NodeStatus FrameGateGuard::onRunning()
                  name().c_str());
         return BT::NodeStatus::FAILURE;
       }
-      const int in_frame = static_cast<int>(gate.inside_target_count) +
-                           static_cast<int>(gate.partial_target_count);
       if (gate.forbidden_blocked || in_frame >= 2 ||
           gate.inside_other_count > 0)
       {
@@ -117,8 +127,12 @@ BT::NodeStatus FrameGateGuard::onRunning()
                  gate.forbidden_blocked ? 1 : 0);
         return BT::NodeStatus::FAILURE;
       }
-      if (gate.suitable)
+      const bool new_suitable = strict
+          ? strict_single && gate.detection_seq != last_counted_detection_
+          : gate.suitable;
+      if (new_suitable)
       {
+        last_counted_detection_ = gate.detection_seq;
         ++suitable_hits_;
         have_suitable_ = true;
         last_suitable_ = now;
@@ -136,6 +150,7 @@ BT::NodeStatus FrameGateGuard::onRunning()
   }
 
   if (suitable_hits_ >= min_suitable_ && have_suitable_ &&
+      (!strict || strict_single) &&
       secondsSince(last_suitable_) <= feedback_timeout_)
   {
     ROS_INFO("[FrameGateGuard:%s] confirmed single target: %d/%d suitable "
