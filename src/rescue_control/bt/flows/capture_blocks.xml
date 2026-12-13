@@ -6,7 +6,7 @@
     1. 舵机恢复 135°；
     2. 固定后退一段距离（不判、不分段），停稳后观察；
        没有目标就按固定角度步进自转，每步停稳后再观察；
-       转满 360° 仍无目标：hard_fail 置 true，整棵树失败；
+       转满 360° 仍无目标：本轮失败后回到第 1 步重来，不终止整场比赛；
     3. 找到目标后靠近到 standoff；
     4. 近距校准到目标中心进入中心邻域（centered，不要求只有一块）；
     5. 框口判定三选一：
@@ -14,7 +14,7 @@
        - 两块有间隙：按框口方向偏移最多 n 步再判；仍不行打散；
        - 其他：打散；
     6. 打散完成后本轮失败，回到第 1 步重新搜索；捕获失败无限重试，
-       直到成功，或 SearchForTarget 的 360° 无目标触发硬失败。
+       扫满一整圈也没找到目标同样重头再来，任何情况都不终止整场比赛。
 
   RunOnce 已移除：正式树用 KeepRunningUntilFailure 循环“套取 → 运输”，
   每轮重新进入本子树；单独加载本文件时仍然只执行一次。
@@ -24,7 +24,9 @@
     <Sequence>
         <LogMessage name="flow2_start" message="[flow2] capture blocks"/>
 
-        <RetryUnlessHardFail hard_fail="{search_hard_fail}">
+        <!-- hard_fail 固定 false：扫满一圈没目标、打散后重来，都只重启本轮，
+             绝不向上传递 FAILURE，避免整场比赛被提前终止。 -->
+        <RetryUnlessHardFail hard_fail="false">
           <Sequence>
             <!-- 流程一可能以打散结束（已回 135°），也可能中途失败停在 155°；
                  每轮开头统一恢复 135°（同时修掉旧版 flow2_hold 在重试外面的隐患）。 -->
@@ -37,6 +39,7 @@
                  远端命中时 target_source=far，输出 target_* 地图锚点。 -->
             <SearchForTarget name="search"
                              class_mask="{target_class_mask}"
+                             required_class="{required_capture_class}"
                              min_conf="{target_min_conf}"
                              range_min="{target_range_min}"
                              range_max="{target_range_max}"
@@ -81,6 +84,7 @@
                                 target_source="{target_source}"
                                 expected="near"/>
                 <FineAlign name="fine_align_near"
+                           required_class="{required_capture_class}"
                            feedback_timeout="{fine_feedback_timeout}"
                            wait_timeout="{fine_wait_timeout}"
                            timeout="{fine_timeout}"
@@ -114,6 +118,7 @@
                                blocks_timeout="{blocks_timeout}"
                                timeout="{approach_timeout}"/>
                 <FineAlign name="fine_align_far"
+                           required_class="{required_capture_class}"
                            feedback_timeout="{fine_feedback_timeout}"
                            wait_timeout="{fine_wait_timeout}"
                            timeout="{fine_timeout}"
@@ -131,9 +136,11 @@
               <!-- 1. 单块可套：短确认窗口后结束本轮循环，外面落框。 -->
               <Sequence name="case_single">
                 <GateSuitable name="gate_suitable"
+                              required_class="{required_capture_class}"
                               feedback_timeout="{fine_feedback_timeout}"
                               wait_timeout="{gate_wait_timeout}"/>
                 <FrameGateGuard name="confirm_single"
+                                required_class="{required_capture_class}"
                                 feedback_timeout="{fine_feedback_timeout}"
                                 window="{gate_guard_window}"
                                 min_suitable="{gate_guard_min_suitable}"
@@ -144,9 +151,11 @@
                       任意一步后变单块就确认；步数用完或不再有缝就落到打散。 -->
               <Sequence name="case_separable">
                 <GateSeparable name="gate_separable"
+                               required_class="{required_capture_class}"
                                feedback_timeout="{fine_feedback_timeout}"
                                wait_timeout="{gate_wait_timeout}"/>
                 <OffsetCapture name="offset"
+                               required_class="{required_capture_class}"
                                feedback_timeout="{fine_feedback_timeout}"
                                wait_timeout="{gate_wait_timeout}"
                                odom_timeout="{odom_timeout}"
@@ -156,6 +165,7 @@
                                settle="{capture_micro_settle}"
                                timeout="{capture_timeout}"/>
                 <FrameGateGuard name="confirm_after_offset"
+                                required_class="{required_capture_class}"
                                 feedback_timeout="{fine_feedback_timeout}"
                                 window="{gate_guard_window}"
                                 min_suitable="{gate_guard_min_suitable}"
@@ -206,6 +216,7 @@
                          class_mask="{post_enclose_class_mask}"
                          center_u="{post_enclose_center_u}"
                          center_v="{post_enclose_center_v}"
+                         min_v="{post_enclose_min_v}"
                          direction_deadband="{post_enclose_deadband}"
                          turn_deg="{post_enclose_turn_deg}"
                          turn_wz="{post_enclose_turn_wz}"

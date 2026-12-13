@@ -77,6 +77,7 @@ private:
   double wait_timeout_ = 3.0;
   double near_feedback_timeout_ = 0.3;
   double near_min_conf_ = 0.4;
+  int required_class_ = -1;
   double near_confirm_dwell_ = 0.2;
   bool zone_valid_ = false;
   double zone_x_min_ = 0.0;

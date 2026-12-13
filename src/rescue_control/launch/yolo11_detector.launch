@@ -1,5 +1,5 @@
 <launch>
-  <!-- 双路相机 YOLO11 RKNN 检测节点。
+  <!-- YOLO11 RKNN 相机检测节点，默认只处理 camera1。
        订阅 <camera>/image_raw，发布 <camera>/detections（rescue_control/Detection2DArray）。
        模型不放仓库：默认从 /opt/models/ 读取。 -->
   <arg name="model_path"      default="/opt/models/best_rk3588_i8.rknn"/>
@@ -13,7 +13,7 @@
   <arg name="camera1_image_topic"     default="/camera1/image_raw"/>
   <arg name="camera1_detection_topic" default="/camera1/detections"/>
   <arg name="camera1_debug_topic"     default="/camera1/debug_image"/>
-  <arg name="camera2_enabled"         default="true"/>
+  <arg name="camera2_enabled"         default="false"/>
   <arg name="camera2_image_topic"     default="/camera2/image_raw"/>
   <arg name="camera2_detection_topic" default="/camera2/detections"/>
   <arg name="camera2_debug_topic"     default="/camera2/debug_image"/>

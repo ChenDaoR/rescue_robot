@@ -7,11 +7,11 @@
 
 ## 双 USB 相机节点 `dual_usb_cam_node`
 
-- 一个节点同时管理两路相机，每路一个独立的 `usb_cam::UsbCam` 实例和一个独立采集线程。
+- 实车默认只启动 `camera1`。相机节点和检测节点均可通过 `camera2_enabled:=true` 恢复可选第二路。
 - 直接使用 `usb_cam` 的内部采集实现（V4L2 + FFmpeg 解码），不自行封装 V4L2 / `cv::VideoCapture`。
 - 通过 `image_transport::CameraPublisher` 同时发布图像与 `camera_info`，支持 `image_transport` 的压缩传输插件。
 
-话题（`<camera_name>` 由 launch 参数决定，默认 `camera1` / `camera2`）：
+话题（`<camera_name>` 由 launch 参数决定，默认启用的相机名是 `camera1`）：
 
 | 话题 | 类型 |
 |---|---|
@@ -38,12 +38,12 @@ source devel/setup.bash
 ### 运行
 
 ```bash
-# 默认 /dev/video0 与 /dev/video2
+# 默认 /dev/video0
 roslaunch rescue_control dual_usb_cam.launch
 
-# 覆盖任意参数
+# 只有调试两路设备时才显式启动第二路
 roslaunch rescue_control dual_usb_cam.launch \
-  camera1_device:=/dev/video0 camera2_device:=/dev/video4 \
+  camera1_device:=/dev/video0 camera2_enabled:=true camera2_device:=/dev/video4 \
   camera1_width:=1280 camera1_height:=720 camera1_pixel_format:=mjpeg
 ```
 
@@ -112,7 +112,7 @@ v4l2-ctl -d /dev/video0 --get-fmt-video
 ### 验证
 
 ```bash
-rostopic hz /camera1/image_raw /camera2/image_raw
+rostopic hz /camera1/image_raw
 rqt_image_view /camera1/image_raw
 rosrun image_transport republish raw in:=/camera1/image_raw compressed out:=/camera1/image_raw
 ```
@@ -140,7 +140,7 @@ rosrun camera_calibration cameracalibrator.py --size 8x6 --square 0.025 \
 
 订阅两路相机图像，逐帧做 NPU 推理并发布检测结果。每路相机一个独立的 `rknn_app_context` 与独立回调线程，互不阻塞。
 
-话题（`<camera_name>` 由参数决定，默认 `camera1` / `camera2`）：
+话题（`<camera_name>` 由参数决定，默认只启用 `camera1`）：
 
 | 话题 | 类型 | 说明 |
 |---|---|---|
@@ -169,7 +169,7 @@ rosrun camera_calibration cameracalibrator.py --size 8x6 --square 0.025 \
 调试时打开：
 
 ```bash
-roslaunch rescue_control yolo11_detector.launch camera1_publish_debug_image:=true camera2_publish_debug_image:=true
+roslaunch rescue_control yolo11_detector.launch camera1_publish_debug_image:=true
 ```
 
 ```bash
@@ -311,22 +311,19 @@ rosrun rescue_control field_motion_test.py
 - 四个使能条件：车辆在线、控制源为上位机（`source=1`）、无急停事件、已收到 `FIELD_STATUS`。
 - 树外看门狗：条件不满足时 `haltTree()`，并按 `zero_on_abort` 补发一帧零速。
 - 急停锁存：收到 `EVENT code=2` 后不再使能，必须重启节点。
-- 流程零/一子树内部自带 `RunOnce`；流程二已移除 `RunOnce`，正式树用
-  `KeepRunningUntilFailure` 循环“套取 → 运输”；单独加载流程 XML 测试仍按一次执行。
+- 流程子树内部自带 `RunOnce`，每个流程只执行一次；单独加载流程 XML 测试也不会反复重跑。
 
 已实现流程：
 
 | 流程 | 文件 | 行为 |
 |---|---|---|
 | 零 | `bt/flows/departure.xml` | 越障出发：低速直行 + `odom_aligned` 航向闭环；大偏差时停车→原地转正→再走，过坎后交给流程一 |
-| 一 | `bt/flows/charge_center.xml` | 流程零结束后先把框降到 155° 中间态，再由视觉伺服直行冲向中心区：远端 `blocks_camera` 修正航向；远端丢失后切 `camera2` 近端横向伺服；近端目标进框则追加前冲，否则里程到点后直接原地自转 360° → 框抬回 135° |
-| 二 | `bt/flows/capture_blocks.xml` | 先把框恢复到 135° 常态 → 固定后退/停稳观察/定角扫描（近端优先）→ 远端粗靠近或近端直接 `FineAlign` → 框口判定（单块 / 偏移 / 打散）→ 确认单块 → 135° 直接落 160° 框住 → 近端有其他块时反向微转 |
-| 三 | `bt/flows/transport_safe_zone.xml` | 160° 先推离块堆 → 155° 带块运输，X/Y/yaw 闭环到本方安全区入口正前方 → 100° 沿入口方向推入 → 后退交接回流程二 |
-| 备用 | `bt/flows/lift_frame.xml` | 单独把框抬到 90°（2 号舵机），用于机构自检；正式流程二已不使用 90° |
+| 一 | `bt/flows/charge_center.xml` + `bt/flows/scatter_slam.xml` | 朝中心区行驶时用 `blocks_camera` 修正航向，远端定位丢失后用同一相机的近端反馈横移，近端目标进入框内时追加前冲打散 |
+| 二 | `bt/flows/capture_blocks.xml` | 原地回正流程一自转的航向 → 直线后退到观测位（兼作扫描）→ 选目标并锁定 → 粗靠近 → 框口数量判定与自适应搜索（微调 / 前推打散 / 后退重找）→ 近距校准 → 确认框内单块 → 舵机 90° 抬起 → 160° 落下框住 |
+| 备用 | `bt/flows/lift_frame.xml` | 单独把框抬到 90°（2 号舵机），用于机构自检；正式树在流程二末尾直接调用 `ServoSet` |
 
-树结构（`bt/main.xml`）：`ReactiveSequence` 守卫 →
-`Sequence(SubTree Departure → SubTree ChargeCenter → KeepRunningUntilFailure(Sequence(SubTree CaptureBlocks → SubTree TransportSafeZone)))`。
-流程二 360° 无目标或流程三失败时整场任务结束。
+树结构（`bt/main.xml`）：`ReactiveSequence` 守卫 → `Sequence(SubTree Departure → SubTree ChargeCenter → SubTree ScatterSlam → SubTree CaptureBlocks → Idle)`。
+`ScatterSlam` 由 `slam_enable` 控制是否执行。
 
 > 板卡上的 `decision.launch` / `near_align.launch` 已按实车调好，**以板卡实际值为准**。
 > 下面列出的默认值来自当前主机与板卡同步后的 launch；实机调参前先以板卡为准。
@@ -362,17 +359,16 @@ roslaunch rescue_control decision.launch
 | `near_max_vy` | `0.2` | 近端横向修正的速度上限（m/s） |
 | `near_vy_deadband` | `0.01` | 近端 `err_u` 死区 |
 | `near_trigger_dwell` | `0.05` | 目标在框内持续多久才确认触发打散（s） |
-| `scatter_extra_distance` | `0.25` | 触发后继续前冲的距离（m） |
-| `scatter_speed` | `0.6` | 继续前冲速度（m/s） |
-| `scatter_push_timeout` | `3.0` | 前冲超时（s） |
-| `scatter_mid_angle_deg` / `scatter_mid_settle` | `155.0` / `0.5` | 打散时框先降到的中间角（度）与等待时间（s） |
-| `scatter_turn_deg` | `360.0` | 原地自转角度（度），默认整圈 |
-| `scatter_turn_wz` / `scatter_turn_dir` | `1.0` / `1` | 自转角速度（rad/s）与方向（`+1` 逆时针，`-1` 顺时针） |
-| `scatter_turn_timeout` | `8.0` | 自转超时（s） |
-| `scatter_rest_angle_deg` / `scatter_rest_settle` | `135.0` / `0.5` | 打散结束后框抬回的角度（度）与等待时间（s） |
-
-> 旧的 `scatter_spin_*` 与 `slam_*` 参数仍保留在 launch 中（板卡参数不动），新流程不再读取；
-> `lift_angle_deg`（90°）保留给机构自检，流程二套取已不再使用。
+| `scatter_extra_distance` | `0.2` | 触发后追加的前冲距离（m） |
+| `scatter_speed` | `0.4` | 追加前冲速度（m/s） |
+| `scatter_spin_deg` | `60.0` | 固定自转角度（度）；灵活触发和距离保底都用它 |
+| `scatter_spin_wz` | `0.8` | 自转角速度（rad/s） |
+| `scatter_spin_dir` | `1` | `+1` 逆时针，`-1` 顺时针 |
+| `scatter_push_timeout` / `scatter_spin_timeout` | `3.0` / `5.0` | 前冲/自转超时（s） |
+| `slam_enable` | `true` | 流程一结束后是否执行补打散（抬框 90°→落平 135°） |
+| `slam_lift_angle_deg` / `slam_lift_settle` | `90.0` / `0.6` | 抬起角度（度）与等待时间（s） |
+| `slam_down_angle_deg` / `slam_down_settle` | `135.0` / `0.8` | 落平角度（度）与等待时间（s）；不经过 160° |
+| `slam_cycles` | `1` | 抬落次数 |
 
 > `near_feedback_timeout` 复用 `fine_feedback_timeout`（默认 0.3 s），不单独暴露。
 
@@ -396,79 +392,32 @@ roslaunch rescue_control decision.launch
 
 参数经根黑板注入 XML，改值只改 launch，不用重新编译。
 
-### 流程二：套取物块（固定后退搜索 + 简化框口分支）
+### 流程二：套取物块（宏观框架）
 
-流程二每轮先回 135°，先停稳检查近端 `near_align`；近端稳定出现就直接用 `FineAlign`
-图像伺服靠近，不再走地图点。近端没有时沿车体 -x **固定后退**一段，停稳后观察远端检测；
-没有可选目标就按固定角度原地扫描（扫描/停稳期间持续看近端），累计 360° 仍无目标则整棵树失败。
-远端找到目标后靠近到 standoff，`FineAlign` 用 near_align 的 `centered` 把目标调到中心邻域，
-再按框口状态三选一：单块直接落框；两块有缝偏移最多 n 步；其他打散。
-打散后回到每轮开头重新搜索，捕获失败无限重试。
-
-```
-每轮：
-  ServoSet flow2_hold 135°
-  SearchForTarget：先看近端 → 固定后退/停稳观察/定角扫描（360° 硬失败）
-  Fallback（target_source）：
-    near → FineAlign（图像伺服）
-    far  → ApproachBlock → FineAlign（centered）
-  Fallback（框口）：
-    GateSuitable → confirm_single → 落 160°
-    GateSeparable → OffsetCapture（≤ n 步）→ confirm_after_offset
-    其他 → ScatterAction → ForceFailure → 下一轮
-  落 160° 后 PostEncloseTurn：
-    近端视野有其他物块 → 朝其质心反方向定角微转
-    视野干净/检测超时 → 跳过
-```
-
-- **近端优先**：`near_align` 连续有效 `near_confirm_dwell` 就切近端，直接
-  `FineAlign`；不需要 camera2 的距离标定。
-- `RetryUnlessHardFail`：普通失败无限重试；`SearchForTarget` 的 360° 无目标置
-  `search_hard_fail=true`，整棵树 FAILURE。`max_attempts` 已清理。
-- `flow2_hold` 在循环内部，每轮都先回 135°，打散中途失败停在 155° 也能恢复。
-- 落框后没有套取复核；远端 `target_x/y/class` 锚点保留在黑板，
-  `flow2_done` 日志会打印并带 `target_source`。
-- 落框后 `PostEncloseTurn` 看 camera2 原始检测：有其他物块时朝其质心反方向
-  定角微转，避免框边蹭到邻块把车撑起；任何检测/里程计异常都只跳过，不会让流程失败。
+全程舵机保持 **135° 常态**（可以用框自然推动、调整物块）；先由框口判定节点确认
+**框内恰好一块目标**，再由 `AdaptiveCaptureSearch` 处理不合适的情况（两块有缝就微调，
+贴死/压框就前推 + 抬落框打散 + 后退重找），最后由近距校准对中并执行
+**90° 抬起 → 160° 落下框住**。
 
 流程二的参数（`decision.launch`）：
 
-| 参数 | 本站默认/板卡值 | 说明 |
+| 参数 | 默认 | 说明 |
 |---|---|---|
-| `backoff_speed` | `0.35` | 固定后退速度（m/s，`vx=-backoff_speed`） |
-| `backoff_max_distance` | 板卡 `0.6` | 每轮固定后退距离（m）；实车可调 |
-| `backoff_segment_settle` | `0.30` | 后退/每步自转后的停稳时间（s） |
-| `backoff_view_window` | `0.60` | 每次停稳后的观察窗口（s） |
-| `backoff_view_hits` | `2` | 窗口内最少命中检测帧数 |
-| `search_turn_step_deg` | `0.0` | 单步自转角；≤0 自动取走廊一半，且 ≤ 走廊 |
-| `search_turn_wz` | `0.8` | 扫描角速度（rad/s） |
-| `search_turn_dir` | `1` | +1 逆时针 / -1 顺时针 |
-| `search_turn_timeout` | `3.0` | 单步自转超时（s） |
-| `search_scan_timeout` | `45.0` | 整次 360° 扫描超时（s） |
-| `search_wait_timeout` | `3.0` | 启动时等里程计（s） |
-| `near_search_min_conf` | `0.4` | 近端优先：`near_align` 最低置信度 |
-| `near_confirm_dwell` | `0.2` | 近端目标连续有效多久才切换（s） |
-| `near_detections_topic` | `/camera2/detections` | camera2 原始检测（落框后微转用） |
-| `post_enclose_enable` | `true` | 落框后微转开关 |
-| `post_enclose_wait_timeout` | `1.0` | 等新鲜 camera2 检测（s） |
-| `post_enclose_window` | `0.5` | 落框后观察窗口（s） |
-| `post_enclose_min_hits` | `2` | 有其它物块的最少帧数 |
-| `post_enclose_min_score` | `0.5` | 其它物块最低置信度 |
-| `post_enclose_class_mask` | `15` | 其它物块类别掩码，默认全部 |
-| `post_enclose_center_u/v` | `0.5` / `0.77` | 已套物块图像锚点，须与 `near_align` 一致 |
-| `post_enclose_deadband` | `0.02` | 其他物块质心居中死区 |
-| `post_enclose_turn_deg` | `6.0` | 固定微转角（deg） |
-| `post_enclose_turn_wz` | `0.25` | 微转角速度（rad/s） |
-| `post_enclose_settle` | `0.2` | 微转后停稳（s） |
-| `post_enclose_timeout` | `3.0` | 微转总超时（s），超时只跳过 |
+| `backoff_speed` | `0.5` | 倒车速度（m/s）；当前按负 `linear.x` 倒车设计，实车需确认下位机支持 |
+| `backoff_max_distance` | `1.0` | 最大倒车距离（m） |
+| `backoff_view_range_min` / `_max` | `0.7` / `1.2` | 判定“看得见目标”的距离带（m） |
+| `backoff_view_lateral` | `0.6` | 允许的横向偏移（m） |
+| `backoff_view_stable` | `0.3` | 稳定看到目标的时间（s） |
+| `backoff_unwind_wz` | `0.5` | 原地回正流程一自转航向的角速度（rad/s） |
+| `backoff_unwind_tol_deg` | `1.0` | 回正角度容差（度）；达到后才开始直线倒车 |
 | `target_class_mask` | `1` | 目标类别位掩码：bit0 material / bit1 danger / bit2 core / bit3 casualty |
 | `target_min_conf` | `0.7` | 目标最低置信度 |
-| `target_range_min` / `_max` | `0.5` / `1.3` | 命中/选目标距离带（m） |
+| `target_range_min` / `_max` | `0.5` / `1.3` | 选目标距离带（m） |
 | `target_corridor_deg` | `35.0` | 车头前向走廊（度） |
 | `isolation_radius` | `0.3` | 孤立度判定半径（m） |
 | `approach_speed` | `0.5` | 粗靠近速度（m/s） |
 | `approach_gain` / `approach_max_wz` | `2.2` / `0.5` | 粗靠近航向伺服 |
-| `approach_standoff` | 板卡 `0.2` | 交给近距校准的停止距离（m） |
+| `approach_standoff` | `0.2` | 交给近距校准的停止距离（m） |
 | `approach_align_tol_deg` / `_dwell` | `3.0` / `0.2` | 停止时的方位容差与保持时间 |
 | `lock_gate` / `lock_timeout` | `0.15` / `1.5` | 目标关联门限（m）与丢失超时（s） |
 | `approach_timeout` | `10.0` | 粗靠近超时（s） |
@@ -476,72 +425,11 @@ roslaunch rescue_control decision.launch
 | `fine_feedback_timeout` | `0.3` | 反馈最大中断（s），超时立即停车 |
 | `fine_wait_timeout` | `3.0` | 等首帧反馈的时间（s） |
 | `fine_timeout` | `15.0` | 近距校准总超时（s） |
-| `fine_vx_max` / `_vy_max` / `_wz_max` | `0.35` / `0.35` / `0.8` | 决策层对反馈速度的限幅 |
-| `fine_min_confidence` | `0.3` | `ready_to_enclose` / `centered` 的最低置信度 |
-| `fine_stop_settle` | `0.2` | 完成后零速稳定时间（s） |
-| `fine_forbidden_dwell` | `0.3` | 危险块压中心区后交给框口的停稳时间（s） |
-| `gate_wait_timeout` | `0.5` | 等一帧新鲜框口反馈（s） |
-| `gate_guard_window` | `0.5` | 落框前短确认窗口（s） |
-| `gate_guard_min_suitable` | `2` | 确认窗口内最少 suitable 采样数 |
-| `gate_guard_timeout` | `3.0` | 确认等待框口反馈的超时（s） |
-| `capture_micro_speed` / `_step_distance` / `_max_steps` / `_settle` | 板卡 `0.15` / `0.05` / `5` / `0.3` | 偏移速度、单步位移、最大步数 n、停稳 |
-| `capture_backoff_speed` / `_distance` / `_settle` | `0.15` / `0.10` / `0.2` | 打散开始的后退 |
-| `capture_push_speed` / `_distance` / `_settle` | `0.30` / `0.10` / `0.2` | 155° 下的前推 |
-| `scatter_mid_angle_deg` / `_settle` | `155.0` / `0.5` | 打散中间角与等待 |
-| `scatter_turn_deg` / `_wz` / `_dir` / `_timeout` | 板卡 `360.0` / `2.5` / `-1` / `8.0` | 自转角度/角速度/方向/超时 |
-| `scatter_rest_angle_deg` / `_settle` | `135.0` / `0.5` | 打散后回常态角 |
-| `capture_timeout` | `30.0` | 偏移/打散子动作总超时（s） |
+| `fine_vx_max` / `_vy_max` / `_wz_max` | `0.3` / `0.3` / `0.3` | 决策层对反馈速度的限幅 |
+| `fine_min_confidence` | `0.3` | `ready_to_enclose` 需要的最低置信度 |
+| `fine_stop_settle` | `0.2` | ready 后零速稳定时间（s） |
 | `enclose_angle_deg` / `enclose_settle` | `160.0` / `1.0` | 落下角度与等待时间 |
-
-旧参数 `max_attempts`、`backoff_view_range_*`、`backoff_view_lateral`、
-`backoff_view_stable`、`backoff_segment_distance`、`backoff_unwind_*`、
-`capture_suitable_dwell`、`capture_confirm_min_hits`、`capture_max_cycles`、
-`capture_slam_*` 已从正式 `decision.launch` 清理；旧节点/旧测试树仍保留代码默认值。
-
-### 流程三：运输到本方安全区
-
-流程二落框 160° 后，`TransportToSafeZone` 按以下顺序执行：
-
-1. 保持 160°，沿当前车头低速前进 `flow3_pre_push_distance`，把物块推离块堆；
-2. 舵机抬到 155°，之后运输全程保持 155°；
-3. 读 `spawn_id` / `safe_zone` / `target_class`，把本方安全区入口正前方的对位点、
-   推入终点换算到 `odom_aligned` 地图系（SLAM 启动位置 = `(0,0,0)`，
-   地图 `+x` = 上电相机/底盘朝向；odom 报的是雷达 yaw，需加 `chassis_yaw_offset_deg`）；
-4. 先**纯平移**到对位点（平移过程中不转），到位后再原地转到入口朝向；
-5. 舵机切 100°，用 `/decision/fine_align_feedback` 把物块对到框中心（类似流程二 FineAlign）；
-6. 沿入口方向低速前推，按里程计位移判定完成；
-7. 后退 `flow3_handoff_distance`，回到流程二继续搜索。
-
-物块按类别进入正确半区：material/core 走物资区，casualty 走伤员区，danger 不允许运输。
-整车不进入安全区。
-
-流程三还会把本方安全区的**地图矩形**写到黑板（`zone_valid/zone_x_min/...`）：
-后续流程二搜索会丢弃矩形内的远端目标，并在机器人靠近安全区时暂停 camera2 近端目标，
-避免反复盯住已经运进去的物块。
-
-| 参数 | 默认 | 说明 |
-|---|---|---|
-| `chassis_yaw_offset_deg` | `45.5` | 雷达/IMU 相对底盘车头（deg，左正）；底盘 yaw = odom yaw + 它 |
-| `flow3_stage_distance` | `0.38` | 安全区入口到对位点（m） |
-| `flow3_push_distance` | `0.35` | 对位点再前推距离（m） |
-| `flow3_sub_area_offset` | `0.22` | 物资/伤员半区相对中心线的横向偏移（m，0~0.30） |
-| `flow3_zone_margin` | `0.10` | 安全区矩形外扩（m） |
-| `flow3_map_rotation_deg` | `90.0` | 场地/摆放相对“出发点朝向中心”的旋转（deg）；同时转位置和朝向 |
-| `flow3_pre_push_distance` / `_speed` | `0.12` / `0.08` | 160° 预推距离/速度 |
-| `flow3_transport_speed` | `0.30` | 155° 运输限速（m/s） |
-| `flow3_transport_pos_gain` / `_yaw_gain` | `1.5` / `2.0` | X/Y 与 yaw 闭环增益 |
-| `flow3_transport_max_wz` | `0.8` | 运输角速度限幅（rad/s） |
-| `flow3_slow_radius` | `0.15` | 到点前减速半径（m） |
-| `flow3_pos_tol` / `flow3_yaw_tol_deg` | `0.03` / `3.0` | 对位位置/角度容差 |
-| `flow3_align_timeout` / `_dwell` | `12.0` / `0.2` | 每个对位子阶段独立计时 / 稳定时间（s）；平移末端保留 0.05 m/s 最小速度 |
-| `flow3_pose_settle` / `flow3_lift_settle` | `0.3` / `0.5` | 对位后/抬 155° 后停稳（s） |
-| `flow3_push_angle_deg` | `100.0` | 推入时舵机角（deg） |
-| `flow3_push_speed` / `_timeout` | `0.12` / `8.0` | 推入速度/超时 |
-| `flow3_push_servo_settle` / `_push_settle` | `0.5` / `0.2` | 切 100° 后/推入后停稳（s） |
-| `flow3_stall_window` / `_stall_min_progress` | `1.0` / `0.01` | 卡住检测窗口/最小推进（m） |
-| `flow3_handoff_distance` / `_speed` / `_settle` | `0.45` / `0.15` / `0.2` | 交接后退距离/速度/停稳 |
-| `flow3_timeout` | `40.0` | 流程三总超时（s） |
-| `near_zone_suppress_margin` | `0.8` | 近本区时抑制近端（m） |
+| `max_attempts` | `2` | “后退 → 选块 → 靠近 → 校准”整体重试次数 |
 
 **近距校准锚点**：校准算法在独立节点 `near_align_node.py` 里，decision_node 只消费
 `rescue_control/FineAlignFeedback`：
@@ -549,8 +437,7 @@ roslaunch rescue_control decision.launch
 ```
 std_msgs/Header header
 bool valid
-bool ready_to_enclose   # 单块且居中、无危险块，完全满足落框条件
-bool centered           # 目标锚点几何居中且稳定；不要求单块，供流程二用
+bool ready_to_enclose
 bool target_in_frame    # 近端目标区域内出现目标，流程一用它触发打散
 float32 vx, vy, wz     # 车体系速度建议
 float32 err_u, err_v   # 归一化图像误差（目标锚点 - 区域中心），流程一用 err_u 做横向伺服
@@ -558,33 +445,30 @@ float32 confidence
 string state
 ```
 
-`FineAlign` 对反馈速度做限幅、检查里程计与反馈新鲜度；`ready_to_enclose` 或
-`centered` 时立即零速，等待 `fine_stop_settle` 后返回成功，进入框口分支。
-`centered` 只要求几何居中，所以两块同时在中心邻域时也能结束，不会因为板卡
-`require_single=true` 卡到 15 s 超时。校准节点掉线或反馈超时会直接失败，
-由 `RetryUnlessHardFail` 重新搜索，不会盲走。
+`FineAlign` 节点对反馈速度做限幅、检查里程计与反馈新鲜度；`ready_to_enclose` 时立即零速，
+等待 `fine_stop_settle` 后返回成功，随后执行抬框/落框。校准节点掉线或反馈超时会直接失败，
+重试次数用尽后树进入失败，不会盲走。
 
-启动近距校准节点（`camera2` 是近处俯视相机，未做坐标转换，只发布原始图像和原始 YOLO 框）：
+远端定位和近端校准共用 `/camera1/detections`。近端校准从图像下部筛选候选，`near_min_v` 是归一化图像纵坐标下限，默认 0.52。落框后观察邻块用 `decision.launch` 中的 `post_enclose_min_v`。相机视角改变后，按 `camera1` 的画面核对近距锚点、框口四角和落框后观察区。
 
 ```bash
 roslaunch rescue_control near_align.launch
 ```
 
 ```bash
-# 实机标定“框内目标区域”：把物块摆到框内目标位置，看 /camera2/debug_image 的框中心
+# 实机标定“框内目标区域”：把物块摆到框内目标位置，看 /camera1/debug_image 的框中心
 roslaunch rescue_control near_align.launch u_center:=0.5 v_center:=0.5 u_tol:=0.05 v_tol:=0.06
 ```
 
-**框口判定与分支**：独立节点 `frame_gate_node.py` 消费 `/camera2/detections`，
-按 135° 时标定的框口多边形做**底部开放**判定：只判上边/左边/右边，用 bbox 以底边中点为锚
-缩放后的上边两个角，区分 safe（稳稳在框内）和 risk（压边/第二块风险）；
-发布 `rescue_control/FrameGateFeedback`（`suitable`、`separable`、`inside_target_count`、
-`adjust_vx/vy` 等）。节点只在舵机 135° 时判定，打散 155° 期间发布 `valid=false`。
+校准节点用归一化图像坐标的 2x2 增益矩阵把框中心误差映射成 `vx/vy`，默认只保留对角项；
+相机装斜或需要更复杂的策略时，直接改 `near_align_node.py` 或另写一个节点发布同样的消息，
+行为树和 decision_node 不用改。
 
-新流程的 `GateSuitable` / `GateSeparable` 读最新反馈，`Fallback` 依次尝试：
-单块 → `FrameGateGuard confirm_single`；两块有缝 → `OffsetCapture`（最多 n 步）→
-`confirm_after_offset`；其他 → `ScatterAction` 打散后重新搜索。
-偏移方向来自 `adjust_vx/vy`，步数 n = `capture_micro_max_steps`（0 表示禁用偏移）。
+**框口数量判定与自适应搜索**：独立节点 `frame_gate_node.py` 消费 `/camera1/detections`，
+按 135° 时标定的框口多边形和完整 bbox（计入物块体积）判断框内目标数，发布
+`rescue_control/FrameGateFeedback`（`suitable`、`separable`、`inside_target_count`、微调方向等）。
+`AdaptiveCaptureSearch` 按反馈执行：只框一块直接成功；两块有缝就微调；
+贴死/压框/多块则前推 → 舵机 90°→135° 打散 + 小后退，循环重找，直到框内只剩一块。
 
 ```bash
 # 近端校准 + 框口判定一起启动（默认 enable_frame_gate=true）
@@ -593,12 +477,9 @@ roslaunch rescue_control near_align.launch
 # 只调框口判定（必须先标定并置 frame_calibrated:=true）
 roslaunch rescue_control frame_gate.launch frame_calibrated:=true
 
-# 只调新搜索节点（务必把轮子架空）
+# 只调搜索动作（先把轮子架空；需要框口节点已运行）
 roslaunch rescue_control decision.launch \
-  tree_file:=$(rospack find rescue_control)/bt/search_test.xml
-
-# 旧搜索单节点测试树（只测旧的 AdaptiveCaptureSearch，不要用于新流程）
-# tree_file:=$(rospack find rescue_control)/bt/capture_search_test.xml
+  tree_file:=$(rospack find rescue_control)/bt/capture_search_test.xml
 
 # 看框口判定
 rostopic echo /decision/frame_gate_feedback
@@ -612,18 +493,19 @@ rostopic echo /decision/frame_gate_feedback
 | 参数 | 默认 | 说明 |
 |---|---|---|
 | `frame_calibrated` | `false` | 标定完成后必须置 true |
-| `frame_u1..frame_v4` | 占位矩形 | 135° 框口四角归一化坐标，顺时针；底边开放 |
-| `bbox_scale` | `0.80` | bbox 收缩比例；框太大/判定太严就调小 |
-| `safe_margin` | `0.0` | keeper 判定向内收的余量；越大越严 |
-| `risk_extra` | `0.01` | 第二块风险区向外扩的余量；越大越容易把第二块算进来 |
-| `inside_margin` | `0.015` | 已弃用，节点不再使用 |
+| `frame_u1..frame_v4` | 占位矩形 | 135° 框口四角归一化坐标，顺时针 |
+| `inside_margin` | `0.015` | 完整落入框口后还要离边的安全距离 |
 | `single_w` | `0.10` | 单块归一化宽度，用于间隙门槛 |
-| `min_gap_ratio` | `0.5` | 两块间隙 ≥ 该值×`single_w` 才走偏移 |
+| `min_gap_ratio` | `0.5` | 两块间隙 ≥ 该值×`single_w` 才走微调 |
 | `target_class_mask` / `danger_class_mask` | `1` / `2` | material / danger |
-| `k_vx_u` / `k_vx_v` / `k_vy_u` / `k_vy_v` | `0` / `-0.75` / `-0.5` / `0` | 图像方向到车体偏移方向 |
-| `servo_cmd_topic` / `servo_id` | `/decision/cmd_servo` / `2` | 舵机门控来源 |
-| `valid_angle_deg` / `angle_tol_deg` | `135.0` / `4.0` | 只在该角度下判定 |
-| `servo_valid_delay` | `0.2` | 角度变化后等待机构到位再判定 |
+| `k_vx_u` / `k_vx_v` / `k_vy_u` / `k_vy_v` | `0` / `-0.75` / `-0.5` / `0` | 图像方向到车体微调方向 |
+
+决策层搜索参数（`decision.launch`）：`capture_micro_speed`、
+`capture_micro_step_distance`、`capture_micro_max_steps`、`capture_micro_settle`、
+`capture_suitable_dwell`、`capture_push_speed`、`capture_push_distance`、
+`capture_push_settle`、`capture_slam_lift_angle_deg`、`capture_slam_down_angle_deg`、
+`capture_backoff_speed`、`capture_backoff_distance`、`capture_max_cycles`、
+`capture_timeout`。
 
 单独跑流程二（不跑流程一）：
 
@@ -633,15 +515,15 @@ roslaunch rescue_control decision.launch tree_file:=$(rospack find rescue_contro
 
 
 
-**框住与套取**：流程二末尾用 `ServoSet` 从 **135° 常态直接下发 160°（落下框住）**，
-不再先抬 90°；参数 `servo_id` / `enclose_angle_deg` / `enclose_settle` 可配。
-`lift_angle_deg`（90°）保留给 `bt/flows/lift_frame.xml` 机构自检树：
+**抬框与套取**：流程二末尾用 `ServoSet` 依次下发 **90°（抬起）→ 160°（落下框住）**，
+参数 `servo_id` / `lift_angle_deg` / `lift_settle` / `enclose_angle_deg` / `enclose_settle` 可配。
+`bt/flows/lift_frame.xml` 保留为机构自检树，可单独加载：
 
 ```bash
 roslaunch rescue_control decision.launch tree_file:=$(rospack find rescue_control)/bt/flows/lift_frame.xml
 ```
 
-机构标定角度：**常态 135°、中间打散 155°、抬起 90°（仅自检）、放下框住 160°**，不要下发范围外角度。
+机构标定角度：**常态 135°、抬起 90°、放下框住 160°**，不要下发范围外角度。
 
 **视觉伺服**：每个 tick 取最新 `blocks_camera`，在有效距离带内按置信度加权求整堆质心，
 把质心方位（相机系）加 `servo_yaw_offset_deg` 转到车体系，得到 `wz = clamp(gain·θ, ±max_wz)`；

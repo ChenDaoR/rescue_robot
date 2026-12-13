@@ -1,21 +1,18 @@
 <launch>
-  <!-- 近端框口判定：135° 时套取框在 camera2 图像中的开口多边形。
-       框口按“底部开放”处理，只判上边/左边/右边；用 bbox_scale 缩放后的
-       bbox 上边两个角判定。输出 FrameGateFeedback。
+  <!-- 近端框口判定：135° 时套取框在 camera1 图像中的开口多边形。
+       用完整 bbox（考虑物块体积）判断框内目标数量，输出 FrameGateFeedback。
 
-       标定：空框、舵机 135°，看 /camera2/debug_image，读框口四角的像素坐标，
+       标定：空框、舵机 135°，看 /camera1/debug_image，读框口四角的像素坐标，
        分别除以 image_width / image_height 得到归一化坐标，填入 frame_u1..frame_v4，
-       再把 frame_calibrated 置 true。
-       手调：先调 bbox_scale（框太大/太严就调小），再用 safe_margin/risk_extra
-       调“keep 块”和“第二块”的非对称边界；详见 doc/rescue/bt_manual_test.md。 -->
-  <arg name="detections_topic" default="/camera2/detections"/>
+       再把 frame_calibrated 置 true。 -->
+  <arg name="detections_topic" default="/camera1/detections"/>
   <arg name="feedback_topic" default="/decision/frame_gate_feedback"/>
   <arg name="target_class_mask" default="1"/>       <!-- bit0 material -->
   <arg name="danger_class_mask" default="2"/>       <!-- bit1 danger -->
   <arg name="min_score" default="0.4"/>
 
   <arg name="frame_calibrated" default="true"/>    <!-- 标定完成后置 true -->
-  <!-- 占位默认值，必须实测替换；顺时针四角（图像坐标，v 向下）。 -->
+  <!-- 初始参考值须在 camera1 下实测；顺时针四角（图像坐标，v 向下）。 -->
   <arg name="frame_u1" default="0.184"/>
   <arg name="frame_v1" default="0.478"/>
   <arg name="frame_u2" default="0.848"/>
@@ -25,7 +22,7 @@
   <arg name="frame_u4" default="0.113"/>
   <arg name="frame_v4" default="1"/>
 
-  <arg name="inside_margin" default="0.015"/>       <!-- 已弃用：保留兼容，节点不再使用 -->
+  <arg name="inside_margin" default="0.015"/>       <!-- 框内安全边距（归一化） -->
   <arg name="single_w" default="0.45"/>             <!-- 单块归一化宽度，用于间隙阈值 -->
   <arg name="min_gap_ratio" default="0.5"/>         <!-- 两块的缝 >= 该值×single_w 才微调 -->
 
@@ -33,9 +30,9 @@
        bbox_scale 以底边中点为锚收缩，收掉 YOLO 框偏大的部分。
        safe_margin 向内收（判断“这一块稳稳可套”）；
        risk_extra 向外扩（判断“别的块会不会被一起套”）。 -->
-  <arg name="bbox_scale" default="0.80"/>
+  <arg name="bbox_scale" default="0.9"/>
   <arg name="safe_margin" default="0.0"/>
-  <arg name="risk_extra" default="0.01"/>
+  <arg name="risk_extra" default="0.005"/>
 
   <!-- 只在 135° 常态下判定；打散 155° 时 gate 发布 valid=false。 -->
   <arg name="servo_cmd_topic" default="/decision/cmd_servo"/>

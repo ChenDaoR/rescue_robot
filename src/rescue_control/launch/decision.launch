@@ -24,11 +24,10 @@
   <arg name="charge_distance" default="2.0"/>    <!-- m，从起步点起算的直线位移 -->
   <arg name="odom_topic" default="/block_perception/odom_aligned"/>
   <arg name="odom_timeout" default="0.5"/>       <!-- s，里程计最大允许中断时长 -->
-  <arg name="chassis_yaw_offset_deg" default="45.5"/> <!-- deg，雷达/IMU 相对底盘，左正 -->
   <arg name="servo_hold_gain" default="1.0"/>    <!-- 无目标时 odom 航向保持增益 -->
-  <arg name="servo_hold_max_wz" default="0.5"/>  <!-- rad/s，航向保持上限 -->
+  <arg name="servo_hold_max_wz" default="0.7"/>  <!-- rad/s，航向保持上限 -->
 
-  <!-- flow1 近端接管与打散触发：远端丢失后用 camera2 继续修正；
+  <!-- flow1 近端接管与打散触发：远端定位丢失后用同一相机的近端反馈继续修正；
        近端目标进入框内则追加前冲 + 固定角度自转。 -->
   <arg name="near_lateral_gain" default="1.0"/>          <!-- err_u -> 横移速度 -->
   <arg name="near_max_vy" default="0.3"/>                <!-- m/s，横移限幅 -->
@@ -37,20 +36,20 @@
   <arg name="scatter_extra_distance" default="0.25"/>     <!-- m，触发后追加前冲 -->
   <arg name="scatter_speed" default="0.6"/>              <!-- m/s，追加前冲速度 -->
   <arg name="scatter_spin_deg" default="60.0"/>          <!-- deg，固定自转角度 -->
-  <arg name="scatter_spin_wz" default="1.2"/>            <!-- rad/s，自转速度 -->
-  <arg name="scatter_spin_dir" default="1"/>             <!-- +1 逆时针 / -1 顺时针 -->
+  <arg name="scatter_spin_wz" default="2.5"/>            <!-- rad/s，自转速度 -->
+  <arg name="scatter_spin_dir" default="-1"/>             <!-- +1 逆时针 / -1 顺时针 -->
   <arg name="scatter_push_timeout" default="3.0"/>       <!-- s -->
   <arg name="scatter_spin_timeout" default="5.0"/>       <!-- s -->
   <!-- 打散动作（流程一触发后 / 流程二打散周期共用）：
        框降中间角 -> 前进 -> 原地自转一周 -> 框抬回常态角。 -->
   <arg name="scatter_mid_angle_deg" default="155.0"/>    <!-- deg，打散中间角 -->
-  <arg name="scatter_mid_settle" default="0.5"/>         <!-- s，降框后等待 -->
+  <arg name="scatter_mid_settle" default="0.2"/>         <!-- s，降框后等待 -->
   <arg name="scatter_turn_deg" default="360.0"/>         <!-- deg，自转角度 -->
-  <arg name="scatter_turn_wz" default="1.0"/>            <!-- rad/s，自转速度 -->
-  <arg name="scatter_turn_dir" default="1"/>             <!-- +1 逆时针 / -1 顺时针 -->
+  <arg name="scatter_turn_wz" default="2.5"/>            <!-- rad/s，自转速度 -->
+  <arg name="scatter_turn_dir" default="-1"/>             <!-- +1 逆时针 / -1 顺时针 -->
   <arg name="scatter_turn_timeout" default="8.0"/>       <!-- s -->
   <arg name="scatter_rest_angle_deg" default="135.0"/>   <!-- deg，打散后常态角 -->
-  <arg name="scatter_rest_settle" default="0.5"/>        <!-- s，抬回后等待 -->
+  <arg name="scatter_rest_settle" default="0.2"/>        <!-- s，抬回后等待 -->
 
   <!-- flow1 结束后的补打散：抬框 90° -> 落平 135°，不经过 160°。
        只发两条舵机指令，落平后正好接着流程二后退。 -->
@@ -75,12 +74,12 @@
   <arg name="servo_range_min" default="0.2"/>      <!-- m，有效检测距离下限 -->
   <arg name="servo_range_max" default="1.7"/>      <!-- m，有效检测距离上限 -->
 
-  <!-- flow2：固定后退/扫描、选目标、粗靠近。全流程舵机保持 135° 常态。 -->
-  <arg name="backoff_speed" default="0.35"/>          <!-- m/s，后退速度 -->
-  <arg name="backoff_max_distance" default="0.5"/>    <!-- m，每轮固定后退距离 -->
-  <arg name="backoff_segment_settle" default="0.30"/> <!-- s，后退/每步自转后停稳 -->
-  <arg name="backoff_view_window" default="0.60"/>    <!-- s，每次停稳后的观察窗口 -->
-  <arg name="backoff_view_hits" default="2"/>         <!-- 帧，窗口内最少命中检测帧数 -->
+  <!-- flow2：后退到观测位、选目标、粗靠近。全流程舵机保持 135° 常态。 -->
+  <arg name="backoff_speed" default="0.35"/>          <!-- m/s，倒车速度 -->
+  <arg name="backoff_max_distance" default="0.6"/>    <!-- m，最大倒车距离 -->
+  <arg name="backoff_segment_settle" default="0.30"/> <!-- s，每段停车稳定时间 -->
+  <arg name="backoff_view_window" default="0.60"/>    <!-- s，每段停车观察窗口 -->
+  <arg name="backoff_view_hits" default="2"/>         <!-- 次，窗口内最少命中次数 -->
   <arg name="target_class_mask" default="1"/>         <!-- bit class_id；1=material, 2=danger, 4=core, 8=casualty -->
   <arg name="target_min_conf" default="0.7"/>
   <arg name="target_range_min" default="0.2"/>        <!-- m -->
@@ -89,8 +88,8 @@
   <arg name="isolation_radius" default="0.3"/>        <!-- m，孤立度判定半径 -->
   <arg name="approach_speed" default="0.5"/>         <!-- m/s -->
   <arg name="approach_gain" default="2.2"/>           <!-- (rad/s)/rad -->
-  <arg name="approach_max_wz" default="0.5"/>         <!-- rad/s -->
-  <arg name="approach_standoff" default="0.3"/>      <!-- m，交给近距校准的距离 -->
+  <arg name="approach_max_wz" default="0.7"/>         <!-- rad/s -->
+  <arg name="approach_standoff" default="0.2"/>      <!-- m，交给近距校准的距离 -->
   <arg name="approach_align_tol_deg" default="3.0"/>
   <arg name="approach_align_dwell" default="0.2"/>    <!-- s -->
   <arg name="lock_gate" default="0.15"/>              <!-- m，目标关联门限 -->
@@ -105,36 +104,34 @@
   <arg name="fine_vx_max" default="0.35"/>            <!-- m/s，反馈速度限幅 -->
   <arg name="fine_vy_max" default="0.35"/>            <!-- m/s -->
   <arg name="fine_wz_max" default="0.8"/>             <!-- rad/s -->
-  <arg name="fine_min_confidence" default="0.3"/>     <!-- ready/centered 所需最低置信度 -->
-  <arg name="fine_stop_settle" default="0.2"/>        <!-- s，完成后停车稳定 -->
-  <arg name="gate_guard_window" default="0.5"/>       <!-- s，落框前短确认窗口 -->
+  <arg name="fine_min_confidence" default="0.3"/>     <!-- ready 所需最低置信度 -->
+  <arg name="fine_stop_settle" default="0.2"/>        <!-- s，ready 后停车稳定 -->
+  <arg name="gate_guard_window" default="0.5"/>       <!-- s，抬框前框口复核窗口 -->
   <arg name="gate_guard_min_suitable" default="2"/>    <!-- 次，窗口内最少 suitable 采样 -->
   <arg name="gate_guard_timeout" default="3.0"/>      <!-- s，复核等待超时 -->
   <arg name="enclose_angle_deg" default="160.0"/>     <!-- deg，落下框住 -->
   <arg name="enclose_settle" default="1.0"/>          <!-- s -->
 
-  <!-- flow2：偏移/打散/框口分支。
-       近端框口节点由 frame_gate.launch 启动，这里只配置执行参数。 -->
+  <!-- flow2：框内数量判定 + 自适应搜索。
+       近端框口节点由 frame_gate.launch 启动，这里只配置搜索执行参数。 -->
   <arg name="frame_gate_topic" default="/decision/frame_gate_feedback"/>
   <arg name="capture_hold_settle" default="0.3"/>         <!-- s，确认 135° 常态 -->
-  <arg name="capture_micro_speed" default="0.15"/>        <!-- m/s，偏移速度 -->
-  <arg name="capture_micro_step_distance" default="0.05"/><!-- m，单次偏移位移 -->
-  <arg name="capture_micro_max_steps" default="5"/>       <!-- 偏移最大步数 n -->
-  <arg name="capture_micro_settle" default="0.3"/>        <!-- s，偏移后等检测 -->
-  <arg name="capture_push_speed" default="0.3"/>         <!-- m/s，打散前推速度 -->
-  <arg name="capture_push_distance" default="0.1"/>      <!-- m，打散前推距离 -->
+  <arg name="capture_micro_speed" default="0.15"/>        <!-- m/s，微调速度 -->
+  <arg name="capture_micro_step_distance" default="0.05"/><!-- m，单次微调位移 -->
+  <arg name="capture_micro_max_steps" default="5"/>       <!-- 微调最大步数 -->
+  <arg name="capture_micro_settle" default="0.3"/>        <!-- s，微调后等检测 -->
+  <arg name="capture_push_speed" default="0.3"/>         <!-- m/s，前推速度 -->
+  <arg name="capture_push_distance" default="0.1"/>      <!-- m，前推距离 -->
   <arg name="capture_push_settle" default="0.2"/>         <!-- s -->
-  <arg name="capture_backoff_speed" default="0.15"/>      <!-- m/s，打散开始的后退 -->
+  <arg name="capture_backoff_speed" default="0.15"/>      <!-- m/s，后退重找 -->
   <arg name="capture_backoff_distance" default="0.1"/>   <!-- m -->
   <arg name="capture_backoff_settle" default="0.2"/>      <!-- s -->
-  <arg name="capture_timeout" default="30.0"/>            <!-- s，偏移/打散子动作总超时 -->
+  <arg name="capture_timeout" default="30.0"/>            <!-- s，搜索总超时 -->
 
-  <!-- flow2：固定后退 + 分步扫描 + 简化框口分支。
-       固定后退距离/速度、观察窗口、停车稳定时间复用上面的 backoff_* 参数；
-       偏移步数复用 capture_micro_max_steps。 -->
+  <!-- flow2 重构版扫描/确认参数（新增；现有参数值不动） -->
   <arg name="search_turn_step_deg" default="0.0"/>   <!-- deg；<=0 用 target_corridor_deg 的一半 -->
   <arg name="search_turn_wz" default="0.8"/>         <!-- rad/s，扫描自转速度 -->
-  <arg name="search_turn_dir" default="1"/>          <!-- +1 逆时针 / -1 顺时针 -->
+  <arg name="search_turn_dir" default="-1"/>          <!-- +1 逆时针 / -1 顺时针 -->
   <arg name="search_turn_timeout" default="3.0"/>    <!-- s，单步自转超时 -->
   <arg name="search_scan_timeout" default="45.0"/>   <!-- s，整次 360° 扫描超时 -->
   <arg name="search_wait_timeout" default="3.0"/>    <!-- s，启动时等里程计 -->
@@ -142,11 +139,7 @@
   <arg name="fine_forbidden_dwell" default="0.3"/>   <!-- s，危险块压中心区后交给框口判定 -->
   <arg name="near_search_min_conf" default="0.4"/>   <!-- 近端优先：near_align 最低置信度 -->
   <arg name="near_confirm_dwell" default="0.2"/>     <!-- s，近端目标连续有效多久才切换 -->
-
-  <!-- flow2：落框后微转。
-       160° 框住后看 camera2 原始检测，若视野里还有别的物块，朝其质心
-       相反方向定角自转一点，避免框边蹭到邻块把车撑起；视野干净则跳过。 -->
-  <arg name="near_detections_topic" default="/camera2/detections"/>
+  <arg name="near_detections_topic" default="/camera1/detections"/>
   <arg name="post_enclose_enable" default="true"/>
   <arg name="post_enclose_wait_timeout" default="1.0"/>  <!-- s，等新鲜近端检测 -->
   <arg name="post_enclose_window" default="0.5"/>        <!-- s，落框后观察窗口 -->
@@ -155,19 +148,20 @@
   <arg name="post_enclose_class_mask" default="15"/>     <!-- bit class_id；默认所有物块 -->
   <arg name="post_enclose_center_u" default="0.5"/>      <!-- 已套物块在图像中的锚点 u -->
   <arg name="post_enclose_center_v" default="0.77"/>     <!-- 已套物块在图像中的锚点 v -->
+  <arg name="post_enclose_min_v" default="0.52"/>        <!-- 只在图像近端区域观察邻块 -->
   <arg name="post_enclose_deadband" default="0.02"/>     <!-- 其他物块质心居中死区 -->
-  <arg name="post_enclose_turn_deg" default="6.0"/>      <!-- deg，固定微转角 -->
-  <arg name="post_enclose_turn_wz" default="0.25"/>      <!-- rad/s，微转速度 -->
+  <arg name="post_enclose_turn_deg" default="15.0"/>      <!-- deg，固定微转角 -->
+  <arg name="post_enclose_turn_wz" default="0.8"/>      <!-- rad/s，微转速度 -->
   <arg name="post_enclose_settle" default="0.2"/>        <!-- s，微转后停稳 -->
   <arg name="post_enclose_timeout" default="3.0"/>       <!-- s，微转总超时 -->
 
   <!-- flow3：运输到本方安全区。
        160° 先推离块堆 → 155° 带块运输 → 对位 → 100° 推入 → 后退交接。 -->
-  <arg name="flow3_stage_distance" default="0.38"/>      <!-- m，安全区入口到对位点 -->
-  <arg name="flow3_push_distance" default="0.35"/>       <!-- m，对位点再前推距离 -->
+  <arg name="flow3_stage_distance" default="0.5"/>      <!-- m，安全区入口到对位点 -->
+  <arg name="flow3_push_distance" default="0.5"/>       <!-- m，对位点再前推距离 -->
   <arg name="flow3_sub_area_offset" default="0.22"/>     <!-- m，物资/伤员半区横向偏移 -->
   <arg name="flow3_zone_margin" default="0.10"/>         <!-- m，安全区矩形外扩 -->
-  <arg name="flow3_map_rotation_deg" default="0.0"/>     <!-- deg，场地/摆放整体旋转，同时转位置和朝向 -->
+  <arg name="flow3_map_rotation_deg" default="0"/>    <!-- deg，规划路线在地图系额外逆时针旋转 -->
   <arg name="flow3_pre_push_distance" default="0.12"/>   <!-- m，160° 预推距离 -->
   <arg name="flow3_pre_push_speed" default="0.08"/>      <!-- m/s，160° 预推速度 -->
   <arg name="flow3_transport_speed" default="0.30"/>     <!-- m/s，155° 运输限速 -->
@@ -177,20 +171,22 @@
   <arg name="flow3_slow_radius" default="0.15"/>         <!-- m，到点前减速半径 -->
   <arg name="flow3_pos_tol" default="0.03"/>             <!-- m，对位位置容差 -->
   <arg name="flow3_yaw_tol_deg" default="3.0"/>          <!-- deg，对位角度容差 -->
+  <arg name="flow3_yaw_gate_deg" default="20.0"/>        <!-- deg，超过则先原地转 -->
   <arg name="flow3_align_timeout" default="12.0"/>       <!-- s，对位超时 -->
   <arg name="flow3_align_dwell" default="0.2"/>          <!-- s，对位稳定时间 -->
   <arg name="flow3_pose_settle" default="0.3"/>          <!-- s，对位后停稳 -->
   <arg name="flow3_lift_settle" default="0.5"/>          <!-- s，抬 155° 后等待 -->
-  <arg name="flow3_push_angle_deg" default="100.0"/>     <!-- deg，推入时舵机角 -->
-  <arg name="flow3_push_speed" default="0.12"/>          <!-- m/s，推入速度 -->
+  <arg name="flow3_push_angle_deg" default="128"/>     <!-- deg，推入时舵机角 -->
+  <arg name="flow3_push_speed" default="0.6"/>          <!-- m/s，推入速度 -->
   <arg name="flow3_push_timeout" default="8.0"/>         <!-- s，推入超时 -->
   <arg name="flow3_push_servo_settle" default="0.5"/>    <!-- s，切 100° 后等待 -->
   <arg name="flow3_push_settle" default="0.2"/>          <!-- s，推入后停稳 -->
   <arg name="flow3_stall_window" default="1.0"/>         <!-- s，推入卡住检测窗口 -->
   <arg name="flow3_stall_min_progress" default="0.01"/>  <!-- m，窗口内最小推进 -->
   <arg name="flow3_handoff_distance" default="0.45"/>    <!-- m，交接后退距离 -->
-  <arg name="flow3_handoff_speed" default="0.15"/>       <!-- m/s，交接后退速度 -->
+  <arg name="flow3_handoff_speed" default="0.7"/>       <!-- m/s，交接后退速度 -->
   <arg name="flow3_handoff_settle" default="0.2"/>       <!-- s，交接后退停稳 -->
+  <arg name="flow3_center_return_offset" default="0.35"/> <!-- m，可选回场在本方一侧距中心的距离 -->
   <arg name="flow3_timeout" default="40.0"/>             <!-- s，流程三总超时 -->
   <arg name="near_zone_suppress_margin" default="0.8"/>  <!-- m，近本区时抑制近端 -->
 
@@ -215,7 +211,6 @@
     <param name="charge_distance" value="$(arg charge_distance)"/>
     <param name="odom_topic" value="$(arg odom_topic)"/>
     <param name="odom_timeout" value="$(arg odom_timeout)"/>
-    <param name="chassis_yaw_offset_deg" value="$(arg chassis_yaw_offset_deg)"/>
     <param name="servo_hold_gain" value="$(arg servo_hold_gain)"/>
     <param name="servo_hold_max_wz" value="$(arg servo_hold_max_wz)"/>
     <param name="near_lateral_gain" value="$(arg near_lateral_gain)"/>
@@ -319,6 +314,7 @@
     <param name="post_enclose_class_mask" value="$(arg post_enclose_class_mask)"/>
     <param name="post_enclose_center_u" value="$(arg post_enclose_center_u)"/>
     <param name="post_enclose_center_v" value="$(arg post_enclose_center_v)"/>
+    <param name="post_enclose_min_v" value="$(arg post_enclose_min_v)"/>
     <param name="post_enclose_deadband" value="$(arg post_enclose_deadband)"/>
     <param name="post_enclose_turn_deg" value="$(arg post_enclose_turn_deg)"/>
     <param name="post_enclose_turn_wz" value="$(arg post_enclose_turn_wz)"/>
@@ -338,6 +334,7 @@
     <param name="flow3_slow_radius" value="$(arg flow3_slow_radius)"/>
     <param name="flow3_pos_tol" value="$(arg flow3_pos_tol)"/>
     <param name="flow3_yaw_tol_deg" value="$(arg flow3_yaw_tol_deg)"/>
+    <param name="flow3_yaw_gate_deg" value="$(arg flow3_yaw_gate_deg)"/>
     <param name="flow3_align_timeout" value="$(arg flow3_align_timeout)"/>
     <param name="flow3_align_dwell" value="$(arg flow3_align_dwell)"/>
     <param name="flow3_pose_settle" value="$(arg flow3_pose_settle)"/>
@@ -352,6 +349,7 @@
     <param name="flow3_handoff_distance" value="$(arg flow3_handoff_distance)"/>
     <param name="flow3_handoff_speed" value="$(arg flow3_handoff_speed)"/>
     <param name="flow3_handoff_settle" value="$(arg flow3_handoff_settle)"/>
+    <param name="flow3_center_return_offset" value="$(arg flow3_center_return_offset)"/>
     <param name="flow3_timeout" value="$(arg flow3_timeout)"/>
     <param name="near_zone_suppress_margin" value="$(arg near_zone_suppress_margin)"/>
   </node>

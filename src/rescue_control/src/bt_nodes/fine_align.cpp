@@ -46,6 +46,8 @@ BT::PortsList FineAlign::providedPorts()
                                  "angular velocity clamp, rad/s"),
            BT::InputPort<double>("min_confidence", 0.0,
                                  "minimum feedback confidence for ready"),
+           BT::InputPort<int>("required_class", -1,
+                              "required alignment target class, -1 allows any"),
            BT::InputPort<double>("stop_settle", 0.2,
                                  "zero-speed settle before success, seconds"),
            BT::InputPort<double>("forbidden_dwell", 0.3,
@@ -64,6 +66,7 @@ BT::NodeStatus FineAlign::onStart()
       !getInput("vy_max", vy_max_) ||
       !getInput("wz_max", wz_max_) ||
       !getInput("min_confidence", min_confidence_) ||
+      !getInput("required_class", required_class_) ||
       !getInput("stop_settle", stop_settle_) ||
       !getInput("forbidden_dwell", forbidden_dwell_) ||
       !getInput("odom_timeout", odom_timeout_))
@@ -226,7 +229,9 @@ BT::NodeStatus FineAlign::onRunning()
       have_forbidden_since_ = false;
     }
 
-    if (feedback.valid && (feedback.ready || feedback.centered) &&
+    const bool target_matches = feedback.valid &&
+        (required_class_ < 0 || feedback.target_class_id == required_class_);
+    if (target_matches && (feedback.ready || feedback.centered) &&
         feedback.confidence >= min_confidence_)
     {
       publishZero();
@@ -246,7 +251,7 @@ BT::NodeStatus FineAlign::onRunning()
       return BT::NodeStatus::RUNNING;
     }
 
-    if (feedback.valid)
+    if (target_matches)
     {
       tracking_no_target_ = false;
       const double vx = std::clamp(feedback.vx, -vx_max_, vx_max_);

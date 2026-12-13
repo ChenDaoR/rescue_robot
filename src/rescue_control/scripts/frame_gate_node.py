@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""近端框口判定节点：135° 套取框在 camera2 图像中的开口 -> FrameGateFeedback。
+"""近端框口判定节点：共用相机图像中的 135° 框口 -> FrameGateFeedback。
 
 标定思路：
   - 在 135° 常态、空框状态下拍一张图，标出框口四角（归一化图像坐标）；
@@ -35,7 +35,7 @@ def class_allowed(mask, class_id):
 class FrameGateNode(object):
     def __init__(self):
         self.detections_topic = rospy.get_param(
-            '~detections_topic', '/camera2/detections')
+            '~detections_topic', '/camera1/detections')
         self.feedback_topic = rospy.get_param(
             '~feedback_topic', '/decision/frame_gate_feedback')
         self.target_class_mask = int(rospy.get_param('~target_class_mask', 1))
@@ -86,6 +86,7 @@ class FrameGateNode(object):
         self.lock = threading.Lock()
         self.latest_msg = None
         self.latest_time = None
+        self.detection_seq = 0
         self.servo_angle = None
         self.servo_time = None
         self.last_log_time = 0.0
@@ -139,6 +140,7 @@ class FrameGateNode(object):
         with self.lock:
             self.latest_msg = msg
             self.latest_time = time.monotonic()
+            self.detection_seq += 1
 
     def _on_servo_cmd(self, msg):
         if int(msg.id) != self.servo_id:
@@ -278,7 +280,8 @@ class FrameGateNode(object):
 
     def _publish(self, valid, inside_target, partial_target, inside_other,
                  target_count, suitable, separable, forbidden, pair_gap,
-                 adjust, keeper, other, confidence, state, frame_id):
+                 adjust, keeper, other, confidence, state, frame_id,
+                 detection_seq=0):
         msg = FrameGateFeedback()
         msg.header.stamp = rospy.Time.now()
         msg.header.frame_id = frame_id
@@ -294,9 +297,12 @@ class FrameGateNode(object):
         msg.pair_gap = pair_gap
         msg.adjust_vx = adjust[0]
         msg.adjust_vy = adjust[1]
+        msg.detection_seq = detection_seq
+        msg.keeper_class_id = -1
         if keeper is not None:
             msg.keeper_u = keeper['u']
             msg.keeper_v = keeper['v']
+            msg.keeper_class_id = keeper['class']
         if other is not None:
             msg.other_u = other['u']
             msg.other_v = other['v']
@@ -320,6 +326,7 @@ class FrameGateNode(object):
             with self.lock:
                 msg = self.latest_msg
                 msg_time = self.latest_time
+                detection_seq = self.detection_seq
 
             if msg is None:
                 rate.sleep()
@@ -439,7 +446,7 @@ class FrameGateNode(object):
             self._publish(True, inside_target, partial_target, inside_other,
                           len(targets), suitable, separable, forbidden, gap,
                           adjust, keeper, other, confidence, state,
-                          frame_id)
+                          frame_id, detection_seq)
             self._log(
                 now, state,
                 'inside=%d partial=%d other=%d gap=%+.3f suitable=%s '

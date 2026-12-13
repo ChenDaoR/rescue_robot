@@ -42,6 +42,8 @@ BT::PortsList OffsetCapture::providedPorts()
                                  "distance per offset step, m"),
            BT::InputPort<int>("max_steps", 5,
                               "maximum offset steps before giving up"),
+           BT::InputPort<int>("required_class", -1,
+                              "required keeper class, -1 allows any"),
            BT::InputPort<double>("settle", 0.3,
                                  "settle after each offset step, s"),
            BT::InputPort<double>("timeout", 15.0,
@@ -56,6 +58,7 @@ BT::NodeStatus OffsetCapture::onStart()
       !getInput("speed", speed_) ||
       !getInput("step_distance", step_distance_) ||
       !getInput("max_steps", max_steps_) ||
+      !getInput("required_class", required_class_) ||
       !getInput("settle", settle_) ||
       !getInput("timeout", timeout_))
   {
@@ -117,6 +120,8 @@ BT::NodeStatus OffsetCapture::onRunning()
 
   const bool fresh = world_->frameGateFresh(feedback_timeout_);
   const FrameGateInfo& gate = world_->frameGate();
+  const bool keeper_matches =
+      required_class_ < 0 || gate.keeper_class_id == required_class_;
 
   switch (phase_)
   {
@@ -153,6 +158,10 @@ BT::NodeStatus OffsetCapture::onRunning()
       if (!gate.frame_known)
       {
         return finish(false, "frame polygon not calibrated");
+      }
+      if (!keeper_matches)
+      {
+        return finish(false, "keeper does not match the required class");
       }
       if (gate.suitable)
       {
@@ -195,7 +204,7 @@ BT::NodeStatus OffsetCapture::onRunning()
       {
         return finish(false, "odometry stale during offset move");
       }
-      if (fresh && gate.valid && gate.suitable)
+      if (fresh && gate.valid && gate.suitable && keeper_matches)
       {
         publishZero();
         phase_start_ = now;
