@@ -22,5 +22,6 @@
 ## 救援决策 / 行为树
 
 - `rescue/bt_manual_test.md` — 流程零/一/二的实车手动测试步骤、验收检查表与调参指南。
+- `rescue/board_refactor_alignment.md` — 板卡同伴重构的对齐与调试手册：改动速览、树结构、话题、关键参数、分层排查与验收清单。
 - `rescue/flow2_implementation_notes.md` — 流程二实现笔记：固定后退搜索、框口分支、偏移/打散、硬失败与参数详解（含旧版历史章节）。
 - `rescue/flow3_implementation_notes.md` — 流程三实现笔记：2 号/蓝方路线、160°→155°→100° 运输状态机、多趟循环与安全区排除。
