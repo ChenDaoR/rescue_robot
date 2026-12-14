@@ -1,13 +1,15 @@
 # rescue_control
 
-智能救援机器人上位机控制逻辑包（ROS 1 / Noetic，C++）。当前包含双 USB 相机节点 `dual_usb_cam_node`、RKNN 检测节点 `yolo11_detector` 与上下位机串口桥 `serial_bridge_node`。
+智能救援机器人上位机控制逻辑包（ROS 1 / Noetic，C++）。实机使用单路 USB 相机、RKNN 检测、上下位机串口桥和行为树决策。
+
+项目负责人已调试验证 `camera1` 单摄链路。下一步直接进行[行为树适配调试](../../doc/rescue/bt_manual_test.md)。
 
 > 部署到实机端侧上位机前的适配事项（设备命名、权限、标定、TF、`use_sim_time`、守护进程等）见 [`doc/rescue/deployment_guide.md`](../../doc/rescue/deployment_guide.md)。
-> 端侧手工测试流程（环境核验 → 无相机自检 → 单/双相机 → 实时检测 → 稳定性 → 标定）见 [`doc/rescue/manual_test_guide.md`](../../doc/rescue/manual_test_guide.md)。
+> 后续换相机、换模型或定位感知故障时，参考[单摄链路回归指南](../../doc/rescue/manual_test_guide.md)。
 
-## 双 USB 相机节点 `dual_usb_cam_node`
+## 单摄采集节点 `dual_usb_cam_node`
 
-- 实车默认只启动 `camera1`。相机节点和检测节点均可通过 `camera2_enabled:=true` 恢复可选第二路。
+- 实机只启用 `camera1`。现有节点和 launch 沿用 `dual_usb_cam` 命名，仍保留历史兼容参数，采集与检测的 `camera2_enabled` 均为 `false`。
 - 直接使用 `usb_cam` 的内部采集实现（V4L2 + FFmpeg 解码），不自行封装 V4L2 / `cv::VideoCapture`。
 - 通过 `image_transport::CameraPublisher` 同时发布图像与 `camera_info`，支持 `image_transport` 的压缩传输插件。
 
@@ -40,24 +42,19 @@ source devel/setup.bash
 ```bash
 # 默认 /dev/video0
 roslaunch rescue_control dual_usb_cam.launch
-
-# 只有调试两路设备时才显式启动第二路
-roslaunch rescue_control dual_usb_cam.launch \
-  camera1_device:=/dev/video0 camera2_enabled:=true camera2_device:=/dev/video4 \
-  camera1_width:=1280 camera1_height:=720 camera1_pixel_format:=mjpeg
 ```
 
-launch 可配置项（`camera1_*` / `camera2_*` 各一套）：
+实机使用 `camera1_*` 参数：
 
 | 参数 | 含义 | 默认 |
 |---|---|---|
-| `device` | 设备节点 | `/dev/video0`、`/dev/video2` |
-| `name` | 相机名，决定话题前缀与 camera_info 名 | `camera1`、`camera2` |
+| `device` | 设备节点 | `/dev/video0` |
+| `name` | 相机名，决定话题前缀与 camera_info 名 | `camera1` |
 | `width` / `height` | 分辨率 | 1280×720 |
 | `framerate` | 请求帧率 | 60 |
 | `pixel_format` | `yuyv` / `uyvy` / `mjpeg` / `rgb24` / `grey` | `mjpeg` |
 | `io_method` | `mmap` / `read` / `userptr` | `mmap` |
-| `frame_id` | 图像 TF 帧名 | `camera1_link`、`camera2_link` |
+| `frame_id` | 图像 TF 帧名 | `camera1_link` |
 | `camera_info_url` | 标定文件 URL；留空表示不加载 | 空 |
 | `topic` | 图像基话题名 | `image_raw` |
 | `focus_auto` | `-1` 不改驱动，`1` 自动对焦，`0` 手动 | `-1` |
@@ -93,7 +90,7 @@ v4l2-ctl -d /dev/video0 --get-fmt-video
 |---|---|---|
 | `Size: Discrete WxH` | `cameraN_width` / `cameraN_height` | 只能填列出的离散值 |
 | `[n]: 'MJPG'` / `'YUYV'` | `cameraN_pixel_format` | `YUYV`→`yuyv`、`MJPG`→`mjpeg`、`UYVY`→`uyvy`、`RGB3`→`rgb24`、`GREY`→`grey` |
-| `Interval: Discrete ...` | `cameraN_framerate` | 填声明上限；实测常更低（端侧约 16.6 fps） |
+| `Interval: Discrete ...` | `cameraN_framerate` | 按驱动支持值配置，实际帧率从话题测量 |
 | `exposure_auto` 菜单项 | `cameraN_exposure_auto` | `-1` 不改；否则填菜单索引（以输出为准） |
 | 是否存在 `focus_auto` 控件 | `cameraN_focus_auto` | 定焦相机没有该控件，保持 `-1` |
 | `brightness` / `gain` / `white_balance_*` | 无（launch 未暴露） | 用 `v4l2-ctl -c <ctrl>=<值>` 设置 |
@@ -102,7 +99,7 @@ v4l2-ctl -d /dev/video0 --get-fmt-video
   也可用 `rostopic echo -n1 /camera1/image_raw/encoding` 复核。
 - metadata 节点上 `--list-formats-ext` 没有输出，可据此确认该填哪个设备节点。
 - 曝光/增益等 V4L2 设置是驱动层状态：节点重启通常保留，拔插相机或断电后回默认，需要固定时写进启动脚本。
-- 当前部署取 **1280×720 + `mjpeg`**：720p YUYV 单路约 30 MB/s，两路超出 USB 2.0 单控制器能力，只能走 mjpeg。
+- 当前板卡采集配置为 **1280×720 + `mjpeg`**，使用压缩采集以控制 USB 带宽。
   `mjpeg` 在 `usb_cam` 0.3.7 下走 FFmpeg 解码，每帧刷 `No accelerated colorspace conversion` 类警告，属已知现象，不影响出图；
   带宽按 `宽×高×2×帧率` 估算 YUYV 侧（640×480 单路约 10 MB/s），mjpeg 压缩后实际占用的等时带宽远低于该值。
 
@@ -129,16 +126,14 @@ rosrun camera_calibration cameracalibrator.py --size 8x6 --square 0.025 \
 
 ### 注意事项
 
-- `/dev/videoX` 会随上电顺序变化，建议用 udev 规则按序列号生成固定符号链接（如 `/dev/camera_left`）。一个 UVC 相机通常暴露两个 video 节点（采集 + metadata），固定设备时只用采集节点。
-- 两台相机接在同一 USB 控制器上时，高分辨率会争抢带宽。部署取 1280×720 + `mjpeg` 正是为了在 720p 下控制带宽；`mjpeg` 会刷 FFmpeg `swscaler` 警告，属已知现象。端侧实测相机出图约 16.5 fps，与像素格式无关。
+- `/dev/videoX` 会随上电顺序变化，重新部署时可参考部署指南固定采集设备名。一个 UVC 相机通常暴露采集和 metadata 两个节点，`camera1_device` 应指向采集节点。
 - `color_format` 是 `usb_cam` 0.3.7 新增的参数（`yuv420p`/`yuv422p`），节点默认取 `yuv422p` 且 launch 未暴露；如需改动用 `_camera1/color_format:=...` 传参。
 - `usb_cam` 在采集 `select` 超时（5 s，如相机掉线）时会直接调用 `exit()` 终止整个进程。需要自动恢复时可用 `respawn:=true`，或在外部用守护进程拉起。
-- 两路相机必须使用不同设备号；同名或同设备会拒绝启动。
-- 启动时逐路检查：某一路设备缺失或打开失败时只记录错误并继续运行另一路；只有两路都不可用时节点才退出（退出码 1）。单路运行时会有 `only one camera is running` 的警告。
+- 正常单摄启动时记录 `1 camera(s) started`。若已启用的采集设备均启动失败，节点以退出码 1 结束。
 
 ## YOLO11 RKNN 检测节点 `yolo11_detector`
 
-订阅两路相机图像，逐帧做 NPU 推理并发布检测结果。每路相机一个独立的 `rknn_app_context` 与独立回调线程，互不阻塞。
+实机订阅 `/camera1/image_raw`，逐帧做 NPU 推理并发布 `/camera1/detections`。远端物块定位、近距校准和框口判定共用这路检测。
 
 话题（`<camera_name>` 由参数决定，默认只启用 `camera1`）：
 
@@ -148,9 +143,9 @@ rosrun camera_calibration cameracalibrator.py --size 8x6 --square 0.025 \
 | `/<camera_name>/detections`（发布） | `rescue_control/Detection2DArray` | 每帧一条，`header` 与输入图像一致；无目标时为空数组 |
 | `/<camera_name>/debug_image`（发布） | `sensor_msgs/Image` | 画了框与原图同尺寸的 `rgb8` 图像，`cameraN/publish_debug_image` 开启才发布 |
 
-参数（见 `launch/yolo11_detector.launch`）：
+板端参数以板卡 `launch/yolo11_detector.launch` 为准。当前板卡使用 `/opt/models/modelv2.rknn`，置信度阈值为 `0.55`。表中同时保留主机检出的 launch 默认值，便于区分运行环境。
 
-| 参数 | 含义 | 默认 |
+| 参数 | 含义 | 主机 launch 默认值 |
 |---|---|---|
 | `model_path` | `.rknn` 模型路径（**必填**） | `/opt/models/best_rk3588_i8.rknn` |
 | `label_path` | 4 行类别标签（material/danger/core/casualty） | `config/rescue_labels.txt` |
@@ -293,15 +288,7 @@ rosrun rescue_control decision_sim.py --speed 0.15 --no-servo --no-timed
 
 判据：`/vehicle/online` 全程为 `true`；`cmd_vel_time` 的 `ACK`/`MOVE_DONE` 的 `seq` 与下发一致、`result=0`；实车动作方向与序列标签一致（前进/左转/左前方/左横移）。
 
-**实地单动作测试**：`scripts/field_motion_test.py` 是硬编码的短序列，用来上实车验证链路与套取机构：
-
-```bash
-rosrun rescue_control field_motion_test.py
-```
-
-序列：前进 0.1 m/s × 3 s → 原地左转 10°/s × 3 s → 舵机 1 号 125° → 等 2 s → 145° → 结束。速度、时长、角度都写死在脚本顶部常量里，改动作直接改常量。
-
-> 套取机构的上下角度限位**尚未标定**，125°/145° 只是临时测试值；超出机构安全范围会造成干涉、损坏结构。标定完成后再写死安全范围。
+**套取框独立验收**见 [新框标定与测试](../../doc/rescue/frame_servo.md)。2 号舵机限位为 110°～150°。使用 `bt/frame_servo_test.xml` 逐姿态检查。旧的 `field_motion_test.py` 已改为向 2 号发送常态和套取角，仍会驱动底盘。
 
 ## 决策主节点 `decision_node`
 
@@ -317,13 +304,13 @@ rosrun rescue_control field_motion_test.py
 
 | 流程 | 文件 | 行为 |
 |---|---|---|
-| 零 | `bt/flows/departure.xml` | 越障出发：低速直行 + `odom_aligned` 航向闭环；大偏差时停车→原地转正→再走，过坎后交给流程一 |
-| 一 | `bt/flows/charge_center.xml` + `bt/flows/scatter_slam.xml` | 朝中心区行驶时用 `blocks_camera` 修正航向，远端定位丢失后用同一相机的近端反馈横移，近端目标进入框内时追加前冲打散 |
-| 二 | `bt/flows/capture_blocks.xml` | 原地回正流程一自转的航向 → 直线后退到观测位（兼作扫描）→ 选目标并锁定 → 粗靠近 → 框口数量判定与自适应搜索（微调 / 前推打散 / 后退重找）→ 近距校准 → 确认框内单块 → 舵机 90° 抬起 → 160° 落下框住 |
-| 备用 | `bt/flows/lift_frame.xml` | 单独把框抬到 90°（2 号舵机），用于机构自检；正式树在流程二末尾直接调用 `ServoSet` |
+| 零 | `bt/flows/departure.xml` | 使能后先初始化至 110°，再越障 |
+| 一 | `bt/flows/charge_center.xml` | 冲中心前切 145°，质心修正、到距自转后回 110° |
+| 二 | `bt/flows/capture_blocks.xml` | 110° 搜索、对准、框口确认，再切 145° 围住 |
+| 三 | `bt/flows/transport_safe_zone.xml` | 保持套取位预推，145° 运输，135° 释放前推 |
+| 独立 | `bt/frame_servo_test.xml` | 逐姿态执行一轮，回到 110° |
 
-树结构（`bt/main.xml`）：`ReactiveSequence` 守卫 → `Sequence(SubTree Departure → SubTree ChargeCenter → SubTree ScatterSlam → SubTree CaptureBlocks → Idle)`。
-`ScatterSlam` 由 `slam_enable` 控制是否执行。
+正式树在流程一之后进入首轮套取与运输，再循环流程二和流程三。备用补打散子树只供独立调试。
 
 > 板卡上的 `decision.launch` / `near_align.launch` 已按实车调好，**以板卡实际值为准**。
 > 下面列出的默认值来自当前主机与板卡同步后的 launch；实机调参前先以板卡为准。
@@ -342,7 +329,7 @@ roslaunch rescue_control decision.launch
 | `cruise_speed` | `0.7` | 巡航线速度（m/s），一场比赛以此为准 |
 | `charge_distance` | `2.0` | 流程一直线位移目标（m），从整个出发过程起算 |
 | `servo_id` | `2` | 舵机编号；实机安装的是 2 号舵机 |
-| `lift_angle_deg` | `90.0` | 抬框角度；标定值：常态 135°、抬起 90°、放下框住 160° |
+| `lift_angle_deg` | `110.0` | 抬框角度；标定值：常态 110°、抬起 110°、放下框住 145° |
 | `lift_settle` | `1.0` | 发舵机指令后等待机构到位的秒数 |
 | `odom_topic` | `/block_perception/odom_aligned` | 里程计话题；留空则流程零/一/二都会失败 |
 | `odom_timeout` | `0.5` | 里程计最大允许中断时长（s），超时立即停车 |
@@ -355,19 +342,12 @@ roslaunch rescue_control decision.launch
 | `servo_range_max` | `1.5` | 有效检测距离上限（m） |
 | `servo_hold_gain` | `1.0` | 流程一无目标时用里程计保持航向的增益；0 关闭 |
 | `servo_hold_max_wz` | `0.5` | 航向保持的角速度上限（rad/s） |
-| `near_lateral_gain` | `1.0` | 远端丢失后，近端图像 `err_u` → 横移速度的增益；方向反了改符号 |
-| `near_max_vy` | `0.2` | 近端横向修正的速度上限（m/s） |
-| `near_vy_deadband` | `0.01` | 近端 `err_u` 死区 |
-| `near_trigger_dwell` | `0.05` | 目标在框内持续多久才确认触发打散（s） |
-| `scatter_extra_distance` | `0.2` | 触发后追加的前冲距离（m） |
-| `scatter_speed` | `0.4` | 追加前冲速度（m/s） |
-| `scatter_spin_deg` | `60.0` | 固定自转角度（度）；灵活触发和距离保底都用它 |
-| `scatter_spin_wz` | `0.8` | 自转角速度（rad/s） |
-| `scatter_spin_dir` | `1` | `+1` 逆时针，`-1` 顺时针 |
-| `scatter_push_timeout` / `scatter_spin_timeout` | `3.0` / `5.0` | 前冲/自转超时（s） |
-| `slam_enable` | `true` | 流程一结束后是否执行补打散（抬框 90°→落平 135°） |
-| `slam_lift_angle_deg` / `slam_lift_settle` | `90.0` / `0.6` | 抬起角度（度）与等待时间（s） |
-| `slam_down_angle_deg` / `slam_down_settle` | `135.0` / `0.8` | 落平角度（度）与等待时间（s）；不经过 160° |
+| `scatter_turn_deg` / `scatter_turn_dir` | `360.0` / `-1` | 流程一到距后顺时针旋转 |
+| `scatter_turn_wz` / `scatter_turn_timeout` | `2.5` / `8.0` | 原地自转速度与超时 |
+| `scatter_rest_angle_deg` / `scatter_rest_settle` | `110.0` / `0.2` | 自转完成后恢复搜索 |
+| `slam_enable` | `true` | 历史兼容参数，正式树未调用备用补打散 |
+| `slam_lift_angle_deg` / `slam_lift_settle` | `110.0` / `0.6` | 抬起角度（度）与等待时间（s） |
+| `slam_down_angle_deg` / `slam_down_settle` | `145.0` / `0.8` | 备用打散角与等待时间 |
 | `slam_cycles` | `1` | 抬落次数 |
 
 > `near_feedback_timeout` 复用 `fine_feedback_timeout`（默认 0.3 s），不单独暴露。
@@ -394,10 +374,7 @@ roslaunch rescue_control decision.launch
 
 ### 流程二：套取物块（宏观框架）
 
-全程舵机保持 **135° 常态**（可以用框自然推动、调整物块）；先由框口判定节点确认
-**框内恰好一块目标**，再由 `AdaptiveCaptureSearch` 处理不合适的情况（两块有缝就微调，
-贴死/压框就前推 + 抬落框打散 + 后退重找），最后由近距校准对中并执行
-**90° 抬起 → 160° 落下框住**。
+每轮先恢复 110° 搜索常态，近端直接对准，远端先粗靠近再对准。框口判定单块或偏移确认成功后直接切到 145°。需要打散时用 145° 打散，再回常态重试。
 
 流程二的参数（`decision.launch`）：
 
@@ -428,7 +405,7 @@ roslaunch rescue_control decision.launch
 | `fine_vx_max` / `_vy_max` / `_wz_max` | `0.3` / `0.3` / `0.3` | 决策层对反馈速度的限幅 |
 | `fine_min_confidence` | `0.3` | `ready_to_enclose` 需要的最低置信度 |
 | `fine_stop_settle` | `0.2` | ready 后零速稳定时间（s） |
-| `enclose_angle_deg` / `enclose_settle` | `160.0` / `1.0` | 落下角度与等待时间 |
+| `enclose_angle_deg` / `enclose_settle` | `145.0` / `1.0` | 落下角度与等待时间 |
 | `max_attempts` | `2` | “后退 → 选块 → 靠近 → 校准”整体重试次数 |
 
 **近距校准锚点**：校准算法在独立节点 `near_align_node.py` 里，decision_node 只消费
@@ -438,7 +415,7 @@ roslaunch rescue_control decision.launch
 std_msgs/Header header
 bool valid
 bool ready_to_enclose
-bool target_in_frame    # 近端目标区域内出现目标，流程一用它触发打散
+bool target_in_frame    # 近端目标区域标志，流程一已不再使用
 float32 vx, vy, wz     # 车体系速度建议
 float32 err_u, err_v   # 归一化图像误差（目标锚点 - 区域中心），流程一用 err_u 做横向伺服
 float32 confidence
@@ -464,11 +441,7 @@ roslaunch rescue_control near_align.launch u_center:=0.5 v_center:=0.5 u_tol:=0.
 相机装斜或需要更复杂的策略时，直接改 `near_align_node.py` 或另写一个节点发布同样的消息，
 行为树和 decision_node 不用改。
 
-**框口数量判定与自适应搜索**：独立节点 `frame_gate_node.py` 消费 `/camera1/detections`，
-按 135° 时标定的框口多边形和完整 bbox（计入物块体积）判断框内目标数，发布
-`rescue_control/FrameGateFeedback`（`suitable`、`separable`、`inside_target_count`、微调方向等）。
-`AdaptiveCaptureSearch` 按反馈执行：只框一块直接成功；两块有缝就微调；
-贴死/压框/多块则前推 → 舵机 90°→135° 打散 + 小后退，循环重找，直到框内只剩一块。
+**框口判定**使用 `/camera1/detections` 和 110° 搜索姿态下的框口多边形，发布 `/decision/frame_gate_feedback`。新框四角尚待现场复核。
 
 ```bash
 # 近端校准 + 框口判定一起启动（默认 enable_frame_gate=true）
@@ -492,8 +465,8 @@ rostopic echo /decision/frame_gate_feedback
 
 | 参数 | 默认 | 说明 |
 |---|---|---|
-| `frame_calibrated` | `false` | 标定完成后必须置 true |
-| `frame_u1..frame_v4` | 占位矩形 | 135° 框口四角归一化坐标，顺时针 |
+| `frame_calibrated` | `true` | 保留原框标记，新框四角待复核 |
+| `frame_u1..frame_v4` | 板端原框坐标 | 110° 框口四角归一化坐标，顺时针 |
 | `inside_margin` | `0.015` | 完整落入框口后还要离边的安全距离 |
 | `single_w` | `0.10` | 单块归一化宽度，用于间隙门槛 |
 | `min_gap_ratio` | `0.5` | 两块间隙 ≥ 该值×`single_w` 才走微调 |
@@ -515,15 +488,7 @@ roslaunch rescue_control decision.launch tree_file:=$(rospack find rescue_contro
 
 
 
-**抬框与套取**：流程二末尾用 `ServoSet` 依次下发 **90°（抬起）→ 160°（落下框住）**，
-参数 `servo_id` / `lift_angle_deg` / `lift_settle` / `enclose_angle_deg` / `enclose_settle` 可配。
-`bt/flows/lift_frame.xml` 保留为机构自检树，可单独加载：
-
-```bash
-roslaunch rescue_control decision.launch tree_file:=$(rospack find rescue_control)/bt/flows/lift_frame.xml
-```
-
-机构标定角度：**常态 135°、抬起 90°、放下框住 160°**，不要下发范围外角度。
+**独立抬框**可单独加载 `bt/flows/lift_frame.xml`。正式套取在框口确认后用 `enclose_angle_deg` 直接落框，详见[新框标定与测试](../../doc/rescue/frame_servo.md)。
 
 **视觉伺服**：每个 tick 取最新 `blocks_camera`，在有效距离带内按置信度加权求整堆质心，
 把质心方位（相机系）加 `servo_yaw_offset_deg` 转到车体系，得到 `wz = clamp(gain·θ, ±max_wz)`；
@@ -590,8 +555,8 @@ roslaunch rescue_control decision.launch tree_file:=$(rospack find rescue_contro
 | 阶段 | 内容 | 关卡 |
 |---|---|---|
 | A | 假图 + 模型自检（不依赖相机） | 输入/输出频率一致，类别仅四类 |
-| B | 单相机 + 能力查询与参数配置 | ~16.6 Hz、`rgb8`、时间戳正常、`--get-fmt-video` 与 launch 一致 |
-| C | 双相机 + udev 固定设备名 | 两路同时运行无 `select timeout` |
+| B | 单相机采集 + 能力查询与参数配置 | `rgb8`、时间戳正常，记录实测帧率和协商格式 |
+| C | 单相机采集设备识别 | 确认采集节点。配置了固定路径时检查重启后仍可用 |
 | D | 实时检测 | 检测频率≈相机频率、`rostopic delay` 不增长 |
 | E | 稳定性 | 30 min RSS/温度稳定、掉线可自动恢复 |
 | F | 标定与外参 | `camera_info` 的 K 非零、`frame_id` 与 URDF 一致 |

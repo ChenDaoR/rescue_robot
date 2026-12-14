@@ -11,8 +11,8 @@ namespace rescue_control
 {
 
 // 流程二的打散动作（从旧 AdaptiveCaptureSearch 抽出，行为与实车调好的一致）：
-//   后退一小段 -> 框降到中间角 155° -> 前推一小段 -> 原地自转一周 ->
-//   框抬回 135° -> SUCCESS。
+//   后退一小段 -> 框降到中间角 145° -> 前推一小段 -> 原地自转一周 ->
+//   框抬回 110° -> SUCCESS。
 // 打散完成后由外层让本轮失败，再回到 SearchForTarget 重新找目标。
 class ScatterAction : public BT::StatefulActionNode
 {
@@ -57,13 +57,13 @@ private:
   double push_speed_ = 0.30;
   double push_distance_ = 0.10;
   double push_settle_ = 0.2;
-  double mid_angle_deg_ = 155.0;
+  double mid_angle_deg_ = 145.0;
   double mid_settle_ = 0.5;
   double turn_deg_ = 360.0;
   double turn_wz_ = 1.0;
   int turn_dir_ = 1;
   double turn_timeout_ = 8.0;
-  double rest_angle_deg_ = 135.0;
+  double rest_angle_deg_ = 110.0;
   double rest_settle_ = 0.5;
   double timeout_ = 30.0;
 

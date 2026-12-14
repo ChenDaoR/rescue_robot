@@ -1,3 +1,4 @@
+#include <rescue_control/servo_limits.h>
 #include <behaviortree_cpp/bt_factory.h>
 #include <geometry_msgs/Twist.h>
 #include <ros/ros.h>
@@ -90,7 +91,14 @@ public:
     pnh_.param("cruise_speed", cruise_speed_, 0.3);
     pnh_.param("charge_distance", charge_distance_, 2.0);
     pnh_.param("servo_id", servo_id_, 2);
-    pnh_.param("lift_angle_deg", lift_angle_deg_, 90.0);
+    pnh_.param("init_angle_deg", init_angle_deg_, 110.0);
+    pnh_.param("flow3_transport_angle_deg", flow3_transport_angle_deg_, 145.0);
+    pnh_.param("slam_lift_angle_deg", slam_lift_angle_deg_, 110.0);
+    pnh_.param("slam_down_angle_deg", slam_down_angle_deg_, 145.0);
+    pnh_.param("slam_lift_settle", slam_lift_settle_, 0.6);
+    pnh_.param("slam_down_settle", slam_down_settle_, 0.8);
+    pnh_.param("slam_cycles", slam_cycles_, 1);
+    pnh_.param("lift_angle_deg", lift_angle_deg_, 110.0);
     pnh_.param("lift_settle", lift_settle_, 1.0);
     pnh_.param("blocks_topic", blocks_topic_,
                std::string("/block_perception/blocks_camera"));
@@ -111,13 +119,13 @@ public:
     pnh_.param("scatter_push_timeout", scatter_push_timeout_, 3.0);
 
     // 打散动作：框降中间角 -> 前进 -> 原地自转一周 -> 抬回常态角。
-    pnh_.param("scatter_mid_angle_deg", scatter_mid_angle_deg_, 155.0);
+    pnh_.param("scatter_mid_angle_deg", scatter_mid_angle_deg_, 145.0);
     pnh_.param("scatter_mid_settle", scatter_mid_settle_, 0.5);
     pnh_.param("scatter_turn_deg", scatter_turn_deg_, 360.0);
     pnh_.param("scatter_turn_wz", scatter_turn_wz_, 1.0);
     pnh_.param("scatter_turn_dir", scatter_turn_dir_, 1);
     pnh_.param("scatter_turn_timeout", scatter_turn_timeout_, 8.0);
-    pnh_.param("scatter_rest_angle_deg", scatter_rest_angle_deg_, 135.0);
+    pnh_.param("scatter_rest_angle_deg", scatter_rest_angle_deg_, 110.0);
     pnh_.param("scatter_rest_settle", scatter_rest_settle_, 0.5);
 
     // 流程二：后退到观测位、选目标、粗靠近。
@@ -163,7 +171,7 @@ public:
     pnh_.param("gate_guard_window", gate_guard_window_, 0.5);
     pnh_.param("gate_guard_min_suitable", gate_guard_min_suitable_, 2);
     pnh_.param("gate_guard_timeout", gate_guard_timeout_, 3.0);
-    pnh_.param("enclose_angle_deg", enclose_angle_deg_, 160.0);
+    pnh_.param("enclose_angle_deg", enclose_angle_deg_, 145.0);
     pnh_.param("enclose_settle", enclose_settle_, 1.0);
 
     // 流程二：框内数量判定 + 自适应搜索（微调 / 前推打散 / 后退重找）。
@@ -235,7 +243,7 @@ public:
     pnh_.param("flow3_align_dwell", flow3_align_dwell_, 0.2);
     pnh_.param("flow3_pose_settle", flow3_pose_settle_, 0.3);
     pnh_.param("flow3_lift_settle", flow3_lift_settle_, 0.5);
-    pnh_.param("flow3_push_angle_deg", flow3_push_angle_deg_, 100.0);
+    pnh_.param("flow3_push_angle_deg", flow3_push_angle_deg_, 135.0);
     pnh_.param("flow3_push_speed", flow3_push_speed_, 0.12);
     pnh_.param("flow3_push_timeout", flow3_push_timeout_, 8.0);
     pnh_.param("flow3_push_servo_settle", flow3_push_servo_settle_, 0.5);
@@ -270,13 +278,6 @@ public:
     {
       ROS_WARN("[decision] invalid servo_id %d, using 2", servo_id_);
       servo_id_ = 2;
-    }
-    if (!std::isfinite(lift_angle_deg_) || lift_angle_deg_ < 0.0 ||
-        lift_angle_deg_ > 270.0)
-    {
-      ROS_WARN("[decision] invalid lift_angle_deg %.1f, using 90 deg",
-               lift_angle_deg_);
-      lift_angle_deg_ = 90.0;
     }
     if (!std::isfinite(lift_settle_) || lift_settle_ < 0.0)
     {
@@ -542,13 +543,6 @@ public:
       ROS_WARN("[decision] invalid gate_guard_timeout %.2f, using 3.0",
                gate_guard_timeout_);
       gate_guard_timeout_ = 3.0;
-    }
-    if (!std::isfinite(enclose_angle_deg_) || enclose_angle_deg_ < 0.0 ||
-        enclose_angle_deg_ > 270.0)
-    {
-      ROS_WARN("[decision] invalid enclose_angle_deg %.1f, using 160 deg",
-               enclose_angle_deg_);
-      enclose_angle_deg_ = 160.0;
     }
     if (!std::isfinite(enclose_settle_) || enclose_settle_ < 0.0)
     {
@@ -855,12 +849,6 @@ public:
     {
       scatter_push_timeout_ = 3.0;
     }
-    if (scatter_mid_angle_deg_ < 0.0 || scatter_mid_angle_deg_ > 270.0)
-    {
-      ROS_WARN("[decision] invalid scatter_mid_angle_deg %.1f, using 155",
-               scatter_mid_angle_deg_);
-      scatter_mid_angle_deg_ = 155.0;
-    }
     if (scatter_mid_settle_ < 0.0)
     {
       scatter_mid_settle_ = 0.5;
@@ -886,12 +874,6 @@ public:
     if (scatter_turn_timeout_ <= 0.0)
     {
       scatter_turn_timeout_ = 8.0;
-    }
-    if (scatter_rest_angle_deg_ < 0.0 || scatter_rest_angle_deg_ > 270.0)
-    {
-      ROS_WARN("[decision] invalid scatter_rest_angle_deg %.1f, using 135",
-               scatter_rest_angle_deg_);
-      scatter_rest_angle_deg_ = 135.0;
     }
     if (scatter_rest_settle_ < 0.0)
     {
@@ -972,6 +954,35 @@ public:
 
   bool init()
   {
+    const std::pair<const char*, double> angles[] = {
+        {"lift_angle_deg", lift_angle_deg_},
+        {"scatter_mid_angle_deg", scatter_mid_angle_deg_},
+        {"scatter_rest_angle_deg", scatter_rest_angle_deg_},
+        {"enclose_angle_deg", enclose_angle_deg_},
+        {"flow3_push_angle_deg", flow3_push_angle_deg_},
+        {"init_angle_deg", init_angle_deg_},
+        {"flow3_transport_angle_deg", flow3_transport_angle_deg_},
+        {"slam_lift_angle_deg", slam_lift_angle_deg_},
+        {"slam_down_angle_deg", slam_down_angle_deg_},
+    };
+    for (const auto& angle : angles)
+    {
+      if (!servoAngleAllowed(servo_id_, angle.second))
+      {
+        ROS_FATAL("[decision] servo %d rejected %s=%.2f deg", servo_id_,
+                  angle.first, angle.second);
+        return false;
+      }
+    }
+    if (slam_cycles_ < 1)
+    {
+      ROS_FATAL("[decision] slam_cycles must be positive");
+      return false;
+    }
+    ROS_INFO("[decision] frame: init=%.1f rest=%.1f scatter=%.1f enclose=%.1f "
+             "transport=%.1f push=%.1f", init_angle_deg_, scatter_rest_angle_deg_,
+             scatter_mid_angle_deg_, enclose_angle_deg_, flow3_transport_angle_deg_,
+             flow3_push_angle_deg_);
     factory_.registerNodeType<VehicleOnline>("VehicleOnline", &world_);
     factory_.registerNodeType<HostControlActive>("HostControlActive", &world_);
     factory_.registerNodeType<NotEmergedStop>("NotEmergedStop", &world_);
@@ -1040,6 +1051,13 @@ public:
     blackboard->set("cruise_speed", cruise_speed_);
     blackboard->set("charge_distance", charge_distance_);
     blackboard->set("servo_id", servo_id_);
+    blackboard->set("init_angle_deg", init_angle_deg_);
+    blackboard->set("flow3_transport_angle_deg", flow3_transport_angle_deg_);
+    blackboard->set("slam_lift_angle_deg", slam_lift_angle_deg_);
+    blackboard->set("slam_down_angle_deg", slam_down_angle_deg_);
+    blackboard->set("slam_lift_settle", slam_lift_settle_);
+    blackboard->set("slam_down_settle", slam_down_settle_);
+    blackboard->set("slam_cycles", slam_cycles_);
     blackboard->set("lift_angle_deg", lift_angle_deg_);
     blackboard->set("lift_settle", lift_settle_);
     blackboard->set("odom_timeout", odom_timeout_);
@@ -1468,7 +1486,14 @@ private:
   double cruise_speed_ = 0.3;
   double charge_distance_ = 2.0;
   int servo_id_ = 2;
-  double lift_angle_deg_ = 90.0;
+  double init_angle_deg_ = 110.0;
+  double flow3_transport_angle_deg_ = 145.0;
+  double slam_lift_angle_deg_ = 110.0;
+  double slam_down_angle_deg_ = 145.0;
+  double slam_lift_settle_ = 0.6;
+  double slam_down_settle_ = 0.8;
+  int slam_cycles_ = 1;
+  double lift_angle_deg_ = 110.0;
   double lift_settle_ = 1.0;
   std::string blocks_topic_;
   double blocks_timeout_ = 0.4;
@@ -1486,13 +1511,13 @@ private:
   double scatter_extra_distance_ = 0.2;
   double scatter_speed_ = 0.4;
   double scatter_push_timeout_ = 3.0;
-  double scatter_mid_angle_deg_ = 155.0;
+  double scatter_mid_angle_deg_ = 145.0;
   double scatter_mid_settle_ = 0.5;
   double scatter_turn_deg_ = 360.0;
   double scatter_turn_wz_ = 1.0;
   int scatter_turn_dir_ = 1;
   double scatter_turn_timeout_ = 8.0;
-  double scatter_rest_angle_deg_ = 135.0;
+  double scatter_rest_angle_deg_ = 110.0;
   double scatter_rest_settle_ = 0.5;
 
   double backoff_speed_ = 0.15;
@@ -1535,7 +1560,7 @@ private:
   double gate_guard_window_ = 0.5;
   int gate_guard_min_suitable_ = 2;
   double gate_guard_timeout_ = 3.0;
-  double enclose_angle_deg_ = 160.0;
+  double enclose_angle_deg_ = 145.0;
   double enclose_settle_ = 1.0;
 
   std::string frame_gate_topic_;
@@ -1597,7 +1622,7 @@ private:
   double flow3_align_dwell_ = 0.2;
   double flow3_pose_settle_ = 0.3;
   double flow3_lift_settle_ = 0.5;
-  double flow3_push_angle_deg_ = 100.0;
+  double flow3_push_angle_deg_ = 135.0;
   double flow3_push_speed_ = 0.12;
   double flow3_push_timeout_ = 8.0;
   double flow3_push_servo_settle_ = 0.5;

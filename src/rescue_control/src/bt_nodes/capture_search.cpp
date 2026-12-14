@@ -1,3 +1,4 @@
+#include <rescue_control/servo_limits.h>
 #include <rescue_control/bt_nodes/capture_search.h>
 
 #include <geometry_msgs/Twist.h>
@@ -46,7 +47,7 @@ BT::PortsList AdaptiveCaptureSearch::providedPorts()
            BT::InputPort<double>("odom_timeout", 0.5,
                                  "max accepted odometry age, s"),
            BT::InputPort<int>("servo_id", 2, "servo id, 1 or 2"),
-           BT::InputPort<double>("hold_angle_deg", 135.0,
+           BT::InputPort<double>("hold_angle_deg", 110.0,
                                  "normal frame angle, deg"),
            BT::InputPort<double>("hold_settle", 0.3,
                                  "settle after hold command, s"),
@@ -74,7 +75,7 @@ BT::PortsList AdaptiveCaptureSearch::providedPorts()
                                  "backoff distance at the start of a scatter cycle, m"),
            BT::InputPort<double>("backoff_settle", 0.2,
                                  "settle after backoff, s"),
-           BT::InputPort<double>("scatter_mid_angle_deg", 155.0,
+           BT::InputPort<double>("scatter_mid_angle_deg", 145.0,
                                  "intermediate frame angle during scatter, deg"),
            BT::InputPort<double>("scatter_mid_settle", 0.5,
                                  "settle after lowering to the intermediate angle, s"),
@@ -86,7 +87,7 @@ BT::PortsList AdaptiveCaptureSearch::providedPorts()
                               "spin direction: +1 CCW, -1 CW"),
            BT::InputPort<double>("scatter_turn_timeout", 8.0,
                                  "spin timeout, s"),
-           BT::InputPort<double>("scatter_rest_angle_deg", 135.0,
+           BT::InputPort<double>("scatter_rest_angle_deg", 110.0,
                                  "frame angle after scatter, deg"),
            BT::InputPort<double>("scatter_rest_settle", 0.5,
                                  "settle after lifting the frame back, s"),
@@ -169,11 +170,14 @@ BT::NodeStatus AdaptiveCaptureSearch::onStart()
     return BT::NodeStatus::FAILURE;
   }
 
-  if (servo_id_ != 1 && servo_id_ != 2)
+  if (!servoAngleAllowed(servo_id_, hold_angle_deg_) ||
+      !servoAngleAllowed(servo_id_, scatter_mid_angle_deg_) ||
+      !servoAngleAllowed(servo_id_, scatter_rest_angle_deg_))
   {
-    ROS_WARN("[CaptureSearch:%s] invalid servo_id %d, using 2", name().c_str(),
-             servo_id_);
-    servo_id_ = 2;
+    ROS_ERROR("[%s] invalid servo id or angle for servo %d", name().c_str(), servo_id_);
+    publishZero();
+    phase_ = Phase::kDone;
+    return BT::NodeStatus::FAILURE;
   }
   if (micro_max_steps_ < 0)
   {
@@ -194,12 +198,6 @@ BT::NodeStatus AdaptiveCaptureSearch::onStart()
     ROS_WARN("[CaptureSearch:%s] suitable_dwell %.2f too short, using 0.05",
              name().c_str(), suitable_dwell_);
     suitable_dwell_ = 0.05;
-  }
-  if (scatter_mid_angle_deg_ < 0.0 || scatter_mid_angle_deg_ > 270.0)
-  {
-    ROS_WARN("[CaptureSearch:%s] invalid scatter_mid_angle_deg %.1f, using 155",
-             name().c_str(), scatter_mid_angle_deg_);
-    scatter_mid_angle_deg_ = 155.0;
   }
   if (scatter_mid_settle_ < 0.0)
   {
@@ -226,10 +224,6 @@ BT::NodeStatus AdaptiveCaptureSearch::onStart()
   if (scatter_turn_timeout_ <= 0.0)
   {
     scatter_turn_timeout_ = 8.0;
-  }
-  if (scatter_rest_angle_deg_ < 0.0 || scatter_rest_angle_deg_ > 270.0)
-  {
-    scatter_rest_angle_deg_ = 135.0;
   }
   if (scatter_rest_settle_ < 0.0)
   {
@@ -348,7 +342,7 @@ BT::NodeStatus AdaptiveCaptureSearch::onRunning()
         if (secondsSince(last_log_) >= 1.0)
         {
           last_log_ = now;
-          ROS_INFO("[CaptureSearch:%s] waiting for frame gate at 135 deg "
+          ROS_INFO("[CaptureSearch:%s] waiting for frame gate at rest angle "
                    "(state=%s)", name().c_str(), gate.state.c_str());
         }
         return BT::NodeStatus::RUNNING;
@@ -738,10 +732,10 @@ AdaptiveCaptureSearch::Decision AdaptiveCaptureSearch::decide(
 {
   if (!gate.valid)
   {
-    if (gate.state == "not_135" || gate.state == "servo_unknown" ||
+    if (gate.state == "not_at_rest" || gate.state == "not_135" || gate.state == "servo_unknown" ||
         gate.state == "servo_settling")
     {
-      reason = "waiting for frame gate at 135 deg";
+      reason = "waiting for frame gate at rest angle";
       return Decision::kWait;
     }
     reason = "frame gate invalid";

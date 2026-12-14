@@ -58,7 +58,7 @@ struct FineAlignInfo
   std::chrono::steady_clock::time_point last_rx{};
 };
 
-// 近端框口判定节点的反馈：135° 框口内目标数量、是否可微调、微调方向。
+// 近端框口判定节点的反馈：搜索姿态框口内目标数量、是否可微调、微调方向。
 struct FrameGateInfo
 {
   bool valid = false;

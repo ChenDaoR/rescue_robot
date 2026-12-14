@@ -10,12 +10,9 @@
 namespace rescue_control
 {
 
-// 视觉伺服直行：以巡航速度前进，用 /block_perception/blocks_camera 的
-// 整堆质心方位修正航向；里程计直线位移达到 distance 后停车。
-// 远端目标丢失后，若近端校准节点有可用反馈，改用近端图像误差做横向修正。
-// 近端目标进入框内（越过触发区）后执行打散：框降到中间角 -> 继续前冲 ->
-// 原地自转一周 -> 框抬回常态角，用框的侧梁把聚在一起的物块扫开。
-// 没有可用目标时，用里程计保持进入流程时的航向（hold_gain>0）。
+// 单摄质心伺服前进，以里程计位移作为唯一正常到达条件。
+// 到距后停车并原地自转，恢复搜索角后成功，不使用近端反馈或追加前冲。
+// 目标丢失时沿用起步航向保持，里程计失效和动作超时仍停车失败。
 class VisionServoCharge : public BT::StatefulActionNode
 {
 public:
@@ -33,8 +30,6 @@ private:
   {
     kWaitingOdom,
     kRunning,
-    kScatterDrop,
-    kScatterPush,
     kScatterSpin,
     kScatterRest,
     kDone
@@ -52,11 +47,6 @@ private:
   void publishZero();
   void sendServo(double angle_deg);
   void beginRun(const std::chrono::steady_clock::time_point& now);
-  void beginScatter(const std::chrono::steady_clock::time_point& now);
-  BT::NodeStatus runScatterDrop(
-      const std::chrono::steady_clock::time_point& now);
-  BT::NodeStatus runScatterPush(
-      const std::chrono::steady_clock::time_point& now);
   BT::NodeStatus runScatterSpin(
       const std::chrono::steady_clock::time_point& now);
   BT::NodeStatus runScatterRest(
@@ -79,24 +69,13 @@ private:
   double range_max_ = 1.5;
   double hold_gain_ = 1.0;
   double hold_max_wz_ = 0.5;
-  double near_feedback_timeout_ = 0.3;
-  double near_lateral_gain_ = 1.0;
-  double near_max_vy_ = 0.2;
-  double near_vy_deadband_ = 0.01;
-  double near_trigger_dwell_ = 0.05;
   int servo_id_ = 2;
-  double scatter_extra_distance_ = 0.2;
-  double scatter_speed_ = 0.4;
-  double scatter_push_timeout_ = 3.0;
-  double scatter_mid_angle_deg_ = 155.0;
-  double scatter_mid_settle_ = 0.5;
   double scatter_turn_deg_ = 360.0;
   double scatter_turn_wz_ = 1.0;
   int scatter_turn_dir_ = 1;
   double scatter_turn_timeout_ = 8.0;
-  double scatter_rest_angle_deg_ = 135.0;
+  double scatter_rest_angle_deg_ = 110.0;
   double scatter_rest_settle_ = 0.5;
-  double scatter_pushed_m_ = 0.0;
   double spin_yaw_deg_ = 999.0;
   double timeout_ = 20.0;
 
@@ -104,21 +83,15 @@ private:
   std::chrono::steady_clock::time_point wait_start_;
   std::chrono::steady_clock::time_point start_time_;
   std::chrono::steady_clock::time_point last_log_;
-  std::chrono::steady_clock::time_point trigger_since_;
   std::chrono::steady_clock::time_point scatter_start_time_;
   std::chrono::steady_clock::time_point servo_settle_start_;
   double start_x_ = 0.0;
   double start_y_ = 0.0;
   double start_yaw_ = 0.0;
-  double scatter_start_x_ = 0.0;
-  double scatter_start_y_ = 0.0;
-  double scatter_yaw_ = 0.0;
   double spin_last_yaw_ = 0.0;
   double spin_accum_rad_ = 0.0;
   bool had_target_ = false;
   bool holding_ = false;
-  bool trigger_active_ = false;
-  bool near_servo_logged_ = false;
 };
 
 }  // namespace rescue_control

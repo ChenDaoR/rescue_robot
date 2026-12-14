@@ -17,6 +17,8 @@
       <RetryUnlessHardFail hard_fail="false">
         <Sequence>
           <LogMessage name="flow0_start" message="[flow0] cross obstacle departure"/>
+          <ServoSet name="init_frame" id="{servo_id}"
+                    angle_deg="{init_angle_deg}" settle="{lift_settle}"/>
           <DriveStraightYawHold name="departure"
                                 speed="{departure_speed}"
                                 distance="{departure_distance}"

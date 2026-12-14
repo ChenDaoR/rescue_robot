@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540" role="img"><title>流程一 / 单摄质心与距离判据</title><defs><marker id="a" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#526781"/></marker></defs><rect width="100%" height="100%" fill="#f6f9fc"/><g text-anchor="middle" fill="#17324c" font-family="Noto Sans CJK SC,Microsoft YaHei,sans-serif"><text x="480" y="38" font-size="25">流程一 / 单摄质心与距离判据</text>
+<rect x="45" y="65" width="870" height="80" rx="12" fill="#e9f2ff" stroke="#4476ad"/><text x="480" y="96" font-size="21">里程计新鲜？</text><text x="480" y="125" font-size="17">失效停车并失败，随后可能重试</text>
+<path d="M480 145V172" stroke="#526781" stroke-width="2" marker-end="url(#a)"/>
+<rect x="45" y="175" width="870" height="80" rx="12" fill="#e9f2ff" stroke="#4476ad"/><text x="480" y="206" font-size="21">位移达到目标？</text><text x="480" y="235" font-size="17">是 → 停车并自转；否 → 检查巡航超时</text>
+<path d="M480 255V282" stroke="#526781" stroke-width="2" marker-end="url(#a)"/>
+<rect x="45" y="285" width="870" height="80" rx="12" fill="#e9f2ff" stroke="#4476ad"/><text x="480" y="316" font-size="21">巡航未超时 → 计算整堆质心</text><text x="480" y="345" font-size="17">有效 → 按质心方位修正航向；无效 → 保持起步航向</text>
+<path d="M480 365V392" stroke="#526781" stroke-width="2" marker-end="url(#a)"/>
+<rect x="45" y="395" width="870" height="80" rx="12" fill="#e9f2ff" stroke="#4476ad"/><text x="480" y="426" font-size="21">前进并回到上述检查</text><text x="480" y="455" font-size="17">横移速度始终为零，近端反馈不参与到达判断</text>
+</g></svg>
