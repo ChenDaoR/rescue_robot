@@ -2,6 +2,7 @@
   <arg name="tree_file" default="$(find rescue_control)/bt/main.xml"/>
   <arg name="tick_rate" default="20.0"/>
   <arg name="zero_on_abort" default="true"/>
+  <arg name="dataset_capture_config" default="$(find rescue_control)/config/bt_dataset_capture.yaml"/>
 
   <!-- flow0：越障出发。慢速直行 + 里程计航向闭环；过坎期间视觉不参与。
        departure_distance 会从 charge_distance 里扣除，保证总里程不变。 -->
@@ -193,6 +194,7 @@
   <arg name="near_zone_suppress_margin" default="0.8"/>  <!-- m，近本区时抑制近端 -->
 
   <node pkg="rescue_control" type="decision_node" name="decision_node" output="screen">
+    <rosparam command="load" file="$(arg dataset_capture_config)" ns="dataset_capture"/>
     <param name="tree_file" value="$(arg tree_file)"/>
     <param name="tick_rate" value="$(arg tick_rate)"/>
     <param name="zero_on_abort" value="$(arg zero_on_abort)"/>

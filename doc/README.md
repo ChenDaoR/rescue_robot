@@ -8,6 +8,13 @@
 
 建议按上述分类建立子目录归档；文件名注明日期或版本，便于追溯。
 
+## 仿真与实机
+
+- 当前实机阶段为单摄条件下的行为树适配调试。使用[行为树实车手调手册](rescue/bt_manual_test.md)的当前调试入口。
+- 仿真裁判：[系统设计](rescue/referee_system_design.md)、[操作指南](rescue/referee_operator_guide.md)。
+- 实机控制：[新框标定与独立验收](rescue/frame_servo.md)、[控制包 README](../src/rescue_control/README.md)、[部署指南](rescue/deployment_guide.md)、[行为树实车手调手册](rescue/bt_manual_test.md)。
+- 规则与接口：[比赛规则](rescue/rules.md)、[固件接口契约](rescue/firmware_interface_contract.md)、[串口协议 v2](commu/上位机协议_v2.md)。
+
 ## 行为树资料
 
 - `BTCPP-4.11-文档离线版/` — BehaviorTree.CPP 4.11 官方文档离线副本（英文原文），入口见其 `README.md`。

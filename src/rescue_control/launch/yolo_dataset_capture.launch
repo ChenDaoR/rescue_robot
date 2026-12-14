@@ -1,0 +1,7 @@
+<launch>
+  <arg name="config" default="$(find rescue_control)/config/yolo_dataset_capture.yaml" />
+  <node pkg="rescue_control" type="yolo_dataset_capture_node"
+        name="yolo_dataset_capture" output="screen" required="true">
+    <rosparam command="load" file="$(arg config)" />
+  </node>
+</launch>

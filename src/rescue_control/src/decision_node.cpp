@@ -14,6 +14,7 @@
 #include <rescue_control/bt_nodes/back_off.h>
 #include <rescue_control/bt_nodes/capture_search.h>
 #include <rescue_control/bt_nodes/departure.h>
+#include <rescue_control/bt_nodes/dataset_capture.h>
 #include <rescue_control/bt_nodes/fine_align.h>
 #include <rescue_control/bt_nodes/frame_gate_guard.h>
 #include <rescue_control/bt_nodes/gate_conditions.h>
@@ -989,6 +990,7 @@ public:
     factory_.registerNodeType<FieldStatusKnown>("FieldStatusKnown", &world_);
     factory_.registerNodeType<IdleAction>("Idle");
     factory_.registerNodeType<LogMessage>("LogMessage");
+    factory_.registerNodeType<DatasetCapture>("DatasetCapture", pnh_);
     factory_.registerNodeType<CmdVelFor>("CmdVelFor", &cmd_vel_pub_);
     factory_.registerNodeType<CmdVelUntilDistance>(
         "CmdVelUntilDistance", &cmd_vel_pub_, &world_);
@@ -1033,6 +1035,9 @@ public:
 
     // 参数经根黑板注入 XML，动作节点不直接读 ROS 参数。
     auto blackboard = BT::Blackboard::create();
+    bool dataset_capture_enabled = false;
+    pnh_.param("dataset_capture/enabled", dataset_capture_enabled, false);
+    blackboard->set("dataset_capture_enabled", dataset_capture_enabled);
     blackboard->set("departure_speed", departure_speed_);
     blackboard->set("departure_distance", departure_distance_);
     blackboard->set("departure_timeout", departure_timeout_);

@@ -7,6 +7,53 @@
 > 部署到实机端侧上位机前的适配事项（设备命名、权限、标定、TF、`use_sim_time`、守护进程等）见 [`doc/rescue/deployment_guide.md`](../../doc/rescue/deployment_guide.md)。
 > 后续换相机、换模型或定位感知故障时，参考[单摄链路回归指南](../../doc/rescue/manual_test_guide.md)。
 
+## 比赛行为树采图 `DatasetCapture`
+
+正式比赛树的根流程由 `DatasetCapture` 包裹。编辑 [bt_dataset_capture.yaml](config/bt_dataset_capture.yaml) 中的 `enabled` 为 `true`，启动比赛树后，每 5 秒保存一帧到板卡本地。默认关闭。该文件中的话题、目录、频率、帧龄和编码参数均可修改，重启决策节点后生效。
+
+```bash
+roslaunch rescue_control decision.launch
+```
+
+采集从比赛树获得执行条件、开始 tick 时启动，整棵树运行期间持续。树结束、被看门狗中止或决策节点退出时停止采集，恢复执行时创建新批次。图像编码和写盘由专用线程执行，采图错误记录日志，子树按原有状态运行。
+
+使用 `dataset_capture_config:=/path/to/config.yaml` 可指定配置。独立验证 XML 为 `bt/dataset_capture_test.xml`，在现有决策节点的运行条件满足后，仅循环执行 `Idle`。实机验证由项目负责人手动启动。
+
+```bash
+roslaunch rescue_control decision.launch tree_file:=$(rospack find rescue_control)/bt/dataset_capture_test.xml
+```
+
+## YOLO 数据集采集节点 `yolo_dataset_capture_node`
+
+独立节点提供 `/yolo_dataset_capture/capture_once` 服务（`std_srvs/Trigger`）。远端电脑配置为连接板卡的同一个 ROS master、并确保双方 ROS 网络可达后，执行以下命令可保存一张最近收到且未超出 `max_frame_age_sec` 的图片。成功时 `success: true`，`message` 返回板卡上的完整图片路径。无图、断流超时或写盘失败时返回 `success: false` 和原因。
+
+```bash
+rosservice call /yolo_dataset_capture/capture_once "{}"
+```
+
+在独立采图 YAML 中设置 `continuous_enabled: false` 可切换为仅远程触发。默认值为 `true`，连拍期间也支持单拍。修改后重启节点生效。手动触发会保存仍在帧龄限制内的最近图像，短时间连续调用可能得到内容相同、文件名不同的图片。
+
+在已运行相机节点的板卡上，加载工作空间后手动启动采集。默认启动即低频连拍，按 `Ctrl+C` 停止。采集入口只启动采图节点，输出目录位于运行该节点的机器上。
+
+```bash
+roslaunch rescue_control yolo_dataset_capture.launch
+```
+
+可编辑 [yolo_dataset_capture.yaml](config/yolo_dataset_capture.yaml)，也可使用 `roslaunch rescue_control yolo_dataset_capture.launch config:=/path/to/capture.yaml` 加载自己的配置。
+
+| 参数 | 默认值 | 用途 |
+| --- | --- | --- |
+| `image_topic` | `/camera1/image_raw` | `sensor_msgs/Image` 话题，支持 `rgb8`、`bgr8`、`mono8` |
+| `continuous_enabled` | `true` | 低频连拍开关，`false` 时仅手动触发 |
+| `output_dir` | `~/.ros/yolo_dataset` | 本地保存根目录，支持绝对路径及 `~/` |
+| `capture_hz` | `1.0` | 采样频率（Hz），每次最多保存一张新图 |
+| `max_frame_age_sec` | `1.0` | 图像在节点内允许等待的最长时间（秒），超时跳过 |
+| `image_format` | `jpg` | 输出格式，可改为 `png` |
+| `jpeg_quality` | `95` | JPEG 质量，范围 0–100 |
+| `png_compression` | `3` | PNG 压缩级别，范围 0–9 |
+
+每次启动创建 `<output_dir>/capture_<批次>/images/`，日志显示实际目录和保存数量。图片以帧时间戳和序号命名，保留相机分辨率，可取回主机后标注。
+
 ## 单摄采集节点 `dual_usb_cam_node`
 
 - 实机只启用 `camera1`。现有节点和 launch 沿用 `dual_usb_cam` 命名，仍保留历史兼容参数，采集与检测的 `camera2_enabled` 均为 `false`。

@@ -1,32 +1,31 @@
 # rescue_control 端侧手工测试指南
 
-> 状态：初版 ｜ 日期：2026-11-28 ｜ 适用：LubanCat-4 V1（RK3588）+ ROS Noetic
+> 状态：单摄链路回归参考 ｜ 更新日期：2026-12-13 ｜ 适用：LubanCat-4 V1（RK3588）+ ROS Noetic
 > 相关文档：`doc/rescue/deployment_guide.md`（部署）、`src/rescue_control/README.md`（节点参数）
 >
-> 用途：部署完成后，在板卡上人工走一遍"环境 → 单相机 → 双相机 → 检测 → 稳定性 → 标定"，
-> 每一步给出命令、现象与判据，结果填到文末的验收记录表。
+> 项目负责人已完成当前单摄链路的实车调试和测试，下一步直接进行[行为树适配调试](bt_manual_test.md)。本文供换相机、换模型、重新部署或定位链路故障时回归参考。板端命令由项目负责人手动执行。
 
 ## 0. 测试范围与前提
 
-被测对象（均在 `~/ROS/rescue_robot`，分支 `feng/deploy`）：
+被测对象位于板端 `~/ROS/rescue_robot`，以板卡当前工作区为准：
 
 | 节点 | 可执行文件 | 作用 |
 |---|---|---|
-| `dual_usb_cam_node` | `devel/lib/rescue_control/dual_usb_cam_node` | 双路 USB 相机采集，发布 `<cameraN>/image_raw`、`<cameraN>/camera_info` |
-| `yolo11_detector` | `devel/lib/rescue_control/yolo11_detector` | 订阅图像，NPU 推理，发布 `<cameraN>/detections` |
+| `dual_usb_cam_node` | `devel/lib/rescue_control/dual_usb_cam_node` | 单路 USB 相机采集，发布 `/camera1/image_raw`、`/camera1/camera_info` |
+| `yolo11_detector` | `devel/lib/rescue_control/yolo11_detector` | 订阅图像，NPU 推理，发布 `/camera1/detections` |
 | `serial_bridge_node` | `devel/lib/rescue_control/serial_bridge_node` | 决策话题 ↔ 下位机串口帧（协议见 `doc/commu/上位机协议_v2.md`） |
 
 前提：ROS Noetic 已装、`usb_cam` 为 **0.3.7**、`/usr/lib/librknnrt.so`（1.6.0）与 `/usr/include/rga/im2d.h` 在位、
-模型 `/opt/models/best_rk3588_i8.rknn` 已放置。以上 §1 会逐项复核。
+模型 `/opt/models/modelv2.rknn` 已放置。以上 §1 会逐项复核。
 
-测试分七个阶段，建议按顺序做，前一阶段不过不进入下一阶段：
+回归时按变更范围选用对应阶段：
 
 | 阶段 | 内容 | 依赖硬件 | 预计耗时 |
 |---|---|---|---|
 | A | 无相机自检（假图 + 模型 + 消息通路） | 无 | 15 min |
 | B | 单相机采集 + 能力查询与参数配置 | 1 路 USB 相机 | 30 min |
-| C | 双相机与设备名固定 | 2 路 USB 相机 + 带供电 HUB | 30 min |
-| D | YOLO 实时检测 | 2 路相机 | 30 min |
+| C | 单摄采集节点与固定设备名核对 | 1 路 USB 相机 | 视需要 |
+| D | YOLO 实时检测 | 1 路 USB 相机 | 30 min |
 | E | 稳定性 / 掉线 / 温度 | 同 D | 40 min（含 30 min 长跑） |
 | F | 标定与外参确认 | 标定板 | 40 min |
 | G | 下位机串口链路（G-1 用虚拟下位机，G-2 接 MCU） | G-1 无 / G-2 下位机 | 30 min |
@@ -62,7 +61,7 @@ dpkg-query -W ros-noetic-usb-cam
 判据：`0.3.7`。若是 0.3.6，节点编译会失败，先换 ustc 源升级。
 
 ```bash
-ls -l /usr/lib/librknnrt.so /usr/include/rga/im2d.h /opt/models/best_rk3588_i8.rknn
+ls -l /usr/lib/librknnrt.so /usr/include/rga/im2d.h /opt/models/modelv2.rknn
 ```
 
 判据：三个文件都存在；模型约 4 MB。
@@ -205,15 +204,15 @@ rostopic echo -n1 /video_test/detections
 
 ### A-5 阈值手感（可选）
 
-分别用 `conf_threshold:=0.6` / `0.8` / `0.9` 起三次，记录同一张图检出数量：
+分别用 `conf_threshold:=0.45` / `0.55` / `0.7` 做对照，记录同一张图检出数量：
 
 ```bash
-roslaunch rescue_control yolo11_detector.launch conf_threshold:=0.8 \
+roslaunch rescue_control yolo11_detector.launch conf_threshold:=0.55 \
   camera1_image_topic:=/video_test/image_raw \
   camera1_detection_topic:=/video_test/detections camera2_enabled:=false
 ```
 
-判断依据：0.8 是当前部署默认值；阈值降低会多出低分检出，升高开始漏检，按实测的检出/误检记录微调。
+判断依据：0.55 是当前板端 launch 默认值；阈值降低会多出低分检出，升高开始漏检，按实测的检出/误检记录微调。
 
 > 阶段 A 不通过时不要接相机，先解决模型路径、标签文件或构建问题。
 
@@ -343,7 +342,7 @@ v4l2-ctl -d /dev/video0 --set-fmt-video=width=1280,height=720,pixelformat=MJPG -
 要点：
 - `pixel_format` 是**驱动侧采集格式**；发布到 ROS 的编码由 `usb_cam` 内部转换决定（端侧为 `rgb8`）；
 - `launch/dual_usb_cam.launch` 的默认值即部署值（1280×720 + `mjpeg`）；试探其它组合时用命令行参数覆盖，不要改默认值；
-- 端侧实测结论：720p YUYV 两路超出 USB 2.0 带宽，部署取 `mjpeg`；`mjpeg` 每帧刷 FFmpeg `swscaler` 警告属已知现象，帧率与格式无关（约 16.5 fps）。
+- 板端单摄使用 `mjpeg`。FFmpeg `swscaler` 警告是已知现象，当前相机帧率以实测为准。
 
 示例（单相机，部署配置）：
 
@@ -351,9 +350,7 @@ v4l2-ctl -d /dev/video0 --set-fmt-video=width=1280,height=720,pixelformat=MJPG -
 roslaunch rescue_control dual_usb_cam.launch camera1_device:=/dev/video0 respawn:=true 2>&1 | tee ~/ros_test_logs/B_single_cam.log
 ```
 
-只有一路相机时，`camera2`（默认 `/dev/video2`）会打开失败。
-**这是预期行为**：日志出现该路错误 + `only one camera is running; continuing with the working camera`，
-节点继续运行，`camera1` 正常出图。
+单摄正常启动会记录 `1 camera(s) started`。
 
 ### B-4 核对实际生效值
 
@@ -447,18 +444,9 @@ v4l2-ctl -d /dev/video0 --get-ctrl=exposure_auto,exposure_absolute
 - V4L2 设置是驱动层状态：节点重启通常保留，**拔插相机或断电重启后回到默认**。需要每次固定就写进启动脚本；
 - 现场建议：先用自动模式确认画面正常，再切手动锁定参数，避免比赛途中自动曝光来回跳。
 
-### B-6 带宽核算（双路上之前先算）
+### B-6 带宽核算
 
-单路 YUYV 带宽 ≈ `宽 × 高 × 2 × 实际帧率`：
-
-| 配置 | 单路 | 两路 |
-|---|---|---|
-| 640×480 YUYV @16.6 fps | ≈ 10.2 MB/s（约 82 Mbps） | ≈ 20 MB/s（约 164 Mbps） |
-| 1280×720 YUYV @16.6 fps | ≈ 30.6 MB/s（约 245 Mbps） | 超出单控制器能力 |
-
-USB 2.0 理论 480 Mbps，实际可用按 280~320 Mbps 估算，且等时传输要和其它设备共享。
-所以：**两路取 1280×720 MJPG**——720p YUYV 单路已接近 30 MB/s，两路放不进单控制器。MJPG 由相机端压缩、带宽低，
-解压带来的 `swscaler` 警告不影响出图。同一控制器出现 `select timeout` 时，按"降分辨率 → 降帧率 → 分控制器"的顺序缓解。
+单路 YUYV 带宽约等于 `宽 × 高 × 2 × 实际帧率`。板端单摄使用 1280×720 MJPG。记录当前话题的实测帧率，结合驱动协商格式排查 USB 带宽和供电问题。
 
 ### B-7 参数试探记录
 
@@ -473,64 +461,16 @@ USB 2.0 理论 480 Mbps，实际可用按 280~320 Mbps 估算，且等时传输�
 
 ---
 
-## 4. 阶段 C：双相机与固定设备名
+## 4. 阶段 C：单摄采集设备与固定名称
 
-> 供电提醒：端侧曾出现插相机瞬间板卡重启（疑似 USB 浪涌）。**接第二路前改用带外部供电的 USB HUB**，
-> 不要两路都直接吃板卡 USB 口。
-
-### C-1 接第二路并识别
+新部署或设备号变化时，核对当前采集设备：
 
 ```bash
-ls -l /dev/v4l/by-id/
-```
-
-`by-id` 名称含序列号，用来区分两台相机。再核对每个节点的属性：
-
-```bash
+ls -l /dev/v4l/by-id/ /dev/v4l/by-path/
 udevadm info --attribute-walk --name=/dev/video0 | grep -E "serial|index|ID_V4L"
 ```
 
-要点：同一台相机的采集节点 `index=0`，metadata 节点 `index=1`；序列号两者相同。
-
-### C-2 写 udev 规则
-
-新建 `/etc/udev/rules.d/99-rescue-cameras.rules`，把 `<序列号1/2>` 换成实际值：
-
-```
-SUBSYSTEM=="video4linux", ATTRS{serial}=="<序列号1>", ATTR{index}=="0", SYMLINK+="camera_left"
-SUBSYSTEM=="video4linux", ATTRS{serial}=="<序列号2>", ATTR{index}=="0", SYMLINK+="camera_right"
-```
-
-```bash
-sudo udevadm control --reload-rules && sudo udevadm trigger
-```
-
-```bash
-ls -l /dev/camera_left /dev/camera_right
-```
-
-判据：两个符号链接指向不同 `/dev/videoX`。拔插/重启后复查，顺序不应变化。
-
-### C-3 双路启动
-
-```bash
-roslaunch rescue_control dual_usb_cam.launch camera1_device:=/dev/camera_left camera2_device:=/dev/camera_right respawn:=true 2>&1 | tee ~/ros_test_logs/C_dual_cam.log
-```
-
-判据（同时满足）：
-- `/camera1/image_raw` 与 `/camera2/image_raw` 均有 ~16 Hz；
-- 日志中**没有** `select timeout`；
-- 两路同时运行时 CPU 不接近打满（`top` 观察，单进程应在数十个百分点内）。
-
-```bash
-rostopic hz /camera1/image_raw /camera2/image_raw
-```
-
-若出现 `select timeout`，按此顺序缓解：改 MJPG → 降分辨率 → 降帧率 → 两路分插不同 USB 控制器。
-
-### C-4 两路画面确认
-
-`rqt_image_view` 分别看 `/camera1/image_raw`、`/camera2/image_raw`，确认**不是同一路**（用遮挡法判断）。
+一台 UVC 相机可同时提供采集节点和 metadata 节点。按阶段 B 的格式查询确认 `camera1_device` 指向能出图的采集节点。已配置固定名称时，检查重启后仍指向同一采集接口。部署模板见[部署指南](deployment_guide.md)。
 
 ---
 
@@ -538,7 +478,7 @@ rostopic hz /camera1/image_raw /camera2/image_raw
 
 ### D-1 前置
 
-阶段 B/C 的相机节点保持运行，另开终端（已 source 两个 setup.bash）。
+相机节点保持运行。若板端统一入口 `perception` 已启动 YOLO，直接执行 D-3 的验证。
 
 ### D-2 启动检测
 
@@ -550,11 +490,10 @@ roslaunch rescue_control yolo11_detector.launch 2>&1 | tee ~/ros_test_logs/D_yol
 
 ```
 [camera1] /camera1/image_raw -> /camera1/detections (model 640x640)
-[camera2] /camera2/image_raw -> /camera2/detections (model 640x640)
-yolo11_detector ready: 2 camera(s), conf=0.50 nms=0.45
+yolo11_detector ready: 1 camera(s), conf=0.55 nms=0.45
 ```
 
-只有一路相机时加 `camera2_enabled:=false`。
+板端 `camera2_enabled` 默认关闭。
 
 ### D-3 验证
 
@@ -562,7 +501,7 @@ yolo11_detector ready: 2 camera(s), conf=0.50 nms=0.45
 rostopic hz /camera1/image_raw /camera1/detections
 ```
 
-判据：两者频率接近（~16 Hz）。若检测明显更慢，看 CPU/NPU 占用。
+记录两者的实际频率。若检测明显更慢，检查 CPU/NPU 占用和输入延迟。
 
 ```bash
 rostopic echo -n1 /camera1/detections
@@ -583,11 +522,11 @@ rostopic delay /camera1/detections
 带框图（可选，排查误检/漏检时很有用）：
 
 ```bash
-roslaunch rescue_control yolo11_detector.launch camera1_publish_debug_image:=true camera2_publish_debug_image:=true
+roslaunch rescue_control yolo11_detector.launch camera1_publish_debug_image:=true
 rosrun image_view image_view image:=/camera1/debug_image _image_transport:=compressed
 ```
 
-判据：框与 `/cameraN/detections` 的坐标一一对应；标注的类别名与置信度与话题内容一致；高分辨率原图上框线和文字仍清晰（线宽/字号按图像宽度缩放）。
+判据：框与 `/camera1/detections` 的坐标一一对应；标注的类别名与置信度与话题内容一致；高分辨率原图上框线和文字仍清晰（线宽/字号按图像宽度缩放）。
 用 `rqt_image_view` 时会刷 `Compressed Depth Image Transport - Compression requires ...`，是 `compressedDepth` 插件对非深度图的固有告警，忽略即可。
 
 ### D-4 场景测试
@@ -596,7 +535,7 @@ rosrun image_view image_view image:=/camera1/debug_image _image_transport:=compr
 
 | 场景 | 期望 | 实测 |
 |---|---|---|
-| 单个 material | 1 框，score ≥ 阈值（默认 0.8） | |
+| 单个 material | 1 框，score ≥ 阈值（当前板端 0.55） | |
 | 单个 danger | 1 框 | |
 | 单个 core | 1 框 | |
 | 单个 casualty | 1 框 | |
@@ -604,14 +543,14 @@ rosrun image_view image_view image:=/camera1/debug_image _image_transport:=compr
 | 空场地 | 空数组 | |
 | 远距离/小目标 | 允许漏检，记录最近可检距离 | |
 
-> 需要目视核对框位置时，用 `camera1_publish_debug_image:=true` / `camera2_publish_debug_image:=true` 逐路发布 `/cameraN/debug_image`（用法与判据见 D-3）。
+> 需要目视核对框位置时，用 `camera1_publish_debug_image:=true` 发布 `/camera1/debug_image`（用法与判据见 D-3）。
 
 ### D-5 阈值调参
 
 同一场景下改阈值对比：
 
 ```bash
-roslaunch rescue_control yolo11_detector.launch conf_threshold:=0.8 nms_threshold:=0.45
+roslaunch rescue_control yolo11_detector.launch conf_threshold:=0.55 nms_threshold:=0.45
 ```
 
 记录"检出/误检"的取舍，形成比赛用阈值建议。
@@ -648,7 +587,7 @@ for z in /sys/class/thermal/thermal_zone*; do echo -n "$z "; cat $z/temp; done
 当前用 `respawn:=true` 兜底。
 
 步骤：在 E-1 运行中拔掉一路相机 → 观察 5~10 秒内相机节点进程退出 → roslaunch 自动重启 →
-重新插回 → 两路恢复出图。
+重新插回 → `camera1` 恢复出图。
 
 判据：能自动恢复，检测节点无需重启（它会等待图像重新出现）。
 **风险**：拔插可能触发板卡重启（供电浪涌），务必用带供电 HUB 后再做这一项。
@@ -675,7 +614,7 @@ rosrun camera_calibration cameracalibrator.py --size 8x6 --square 0.025 image:=/
 ### F-2 接入标定文件
 
 ```bash
-roslaunch rescue_control dual_usb_cam.launch camera1_device:=/dev/camera_left camera1_info_url:=file:///home/cat/.ros/camera_info/camera1.yaml respawn:=true
+roslaunch rescue_control dual_usb_cam.launch camera1_info_url:=file:///home/cat/.ros/camera_info/camera1.yaml respawn:=true
 ```
 
 验证：
@@ -688,7 +627,7 @@ rostopic echo -n1 /camera1/camera_info
 
 ### F-3 frame_id 与外参
 
-- `camera1_frame_id` / `camera2_frame_id` 必须与实机 URDF/TF 中的相机 frame 一致；
+- `camera1_frame_id` 必须与实机 URDF/TF 中的相机 frame 一致；
   本节点只写 `header.frame_id`，**不发布 TF**。
 - 相机俯仰角可调，**调完俯仰必须复核外参**（内参不受影响）。
 - 板卡当前若不运行 `robot_state_publisher`，TF 链不存在属预期，接整车联调时再验：
@@ -824,16 +763,16 @@ source /opt/ros/noetic/setup.bash && export ROS_MASTER_URI=http://10.137.15.112:
 |---|---|---|
 | `device does not exist` | 设备号填错 / 相机未插好 / 用了 metadata 节点 | `v4l2-ctl --list-devices` 确认采集节点 |
 | `permission denied` | 用户不在 `video` 组 | `sudo usermod -aG video $USER` 后重新登录 |
-| 只有一路出图 | 另一路设备不存在或打开失败 | 预期提示 `only one camera is running`；查该路设备 |
-| `select timeout` | 掉线或带宽不足 | 换 MJPG / 降分辨率 / 分插不同控制器 |
+| 单摄无图像 | 相机启动失败、设备路径指向 metadata 节点或权限不足 | 核对 `camera1_device` 和启动日志 |
+| `select timeout` | 掉线或带宽不足 | 核对 USB 连接和供电，按实测复核采集格式与分辨率 |
 | 画面全黑 | 镜头盖、环境光、曝光为 0 | 先查硬件，再 `v4l2-ctl -c exposure_auto=1` |
 | 检测话题一直为空数组 | 场景里没有四类目标，或阈值过高 | 换目标、降 `conf_threshold` |
 | 检测节点无输出也不报错 | 图像编码不是 rgb8/bgr8 | 看 `ROS_WARN unsupported encoding` |
 | 类别名不对（如 person） | 标签文件错 / 用到 80 类模型 | 确认 `config/rescue_labels.txt` 4 行且模型是 4 类 |
 | 构建日志 `skipping yolo11_detector` | 找不到 librknnrt / librga / im2d.h | 查 §1.2 三个文件 |
-| `no detector started; exiting` | 两路都启用但都初始化失败 | 关掉不存在的一路：`camera2_enabled:=false` |
+| `no detector started; exiting` | 已启用的检测实例初始化失败 | 查 `camera1` 的模型路径与 RKNN 加载日志 |
 | `RKNN model version not match` | 模型与 librknnrt 版本不一致 | 需 1.6.0 组合；仍报错联系模型交付方 |
-| 帧率只有 16~17 Hz | 相机本身能力 | 正常，按 ~16 fps 设计节拍 |
+| 帧率低于请求值 | 驱动协商值、相机能力或处理耗时 | 分别测图像与检测频率，记录当前配置 |
 | 插相机板卡重启 | USB 供电浪涌 | 换带供电 HUB，避免直连板载口 |
 | 时间戳为 0 | `use_sim_time=true` | `rosparam set /use_sim_time false` 后重启节点 |
 | 远端 `rqt_image_view` 无图 | 未设 `ROS_IP` 或选了 raw 传输 | 按 §9 设置，远端选 compressed |
@@ -855,10 +794,10 @@ source /opt/ros/noetic/setup.bash && export ROS_MASTER_URI=http://10.137.15.112:
 | 3 | librknnrt / rga / 模型在位 | §1.2 | ☐ | |
 | 4 | `catkin build` 通过且三个可执行文件、两个脚本都在 | §1.3 | ☐ | |
 | 5 | 假图 → 检测输出正确（A） | §2 | ☐ | 检出数：____ |
-| 6 | 单路 ~16 Hz，encoding rgb8（B） | §3 | ☐ | 实测 Hz：____ |
-| 7 | 两路同时无 timeout（C） | §4 | ☐ | 实测 Hz：____/____ |
+| 6 | 单摄出图、时间戳有效、encoding rgb8（B） | §3 | ☐ | 实测 Hz：____ |
+| 7 | 确认单摄采集节点（C） | §4 | ☐ | 设备路径：____ |
 | 8 | udev 固定名拔插后不变（C） | §4 | ☐ | |
-| 9 | 两路实时检测，延迟稳定（D） | §5 | ☐ | delay：____ ms |
+| 9 | 单路实时检测，延迟稳定（D） | §5 | ☐ | delay：____ ms |
 | 10 | 四类目标逐一可检出（D） | §5 | ☐ | 阈值：____ |
 | 11 | 30 min 长跑 RSS/温度稳定（E） | §6 | ☐ | RSS：____ MB，温度：____ °C |
 | 12 | 掉线后可自动恢复（E） | §6 | ☐ | |
@@ -880,8 +819,7 @@ source /opt/ros/noetic/setup.bash && export ROS_MASTER_URI=http://10.137.15.112:
 1. **不要改预处理/后处理**：640 输入、letterbox pad 114、RGB、不归一化、类别顺序
    `0 material / 1 danger / 2 core / 3 casualty`。改了要重做精度回归。
 2. **不要用 `cv_bridge`**：板端导入异常，节点已直接读 `msg->data`。
-3. 模型不放仓库，路径 `/opt/models/best_rk3588_i8.rknn`；换模型必须与 librknnrt 1.6.0 对齐。
-4. 相机节点是**单进程双线程**，一路掉线会终止整个进程，这是上游 `usb_cam` 行为；用 `respawn:=true` 兜底，
-   不要试图在节点里拦截。
+3. 模型不放仓库，路径 `/opt/models/modelv2.rknn`；换模型必须与 librknnrt 1.6.0 对齐。
+4. `usb_cam` 采集超时可能终止相机进程。回归自动恢复时核对板端现有守护配置。
 5. 拔插相机前确认使用带供电 HUB，避免板卡重启打断测试。
 6. 修改 launch 默认值前先确认不是给主机调试用的；实机差异通过命令行参数或单独部署 launch 覆盖。

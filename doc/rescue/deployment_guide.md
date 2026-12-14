@@ -1,12 +1,14 @@
 # rescue_control 部署指南（本地调试 → 端侧上位机）
 
-> 状态：维护中 ｜ 维护人：控制侧 ｜ 更新日期：2026-11-28
+> 状态：维护中 ｜ 维护人：控制侧 ｜ 更新日期：2026-12-13
 > 适用包：`src/rescue_control`
 > 相关文档：`doc/rescue/firmware_interface_contract.md`（话题/TF 约定）、`doc/rescue/urdf_adaptation_guide.md`（相机外参）
 >
 > **维护约定**：`rescue_control` 每次改动只要涉及"本地能跑、实机需要改配置/换依赖"的差异，就同步更新本文档的对应章节与变更记录。
 
 ## 1. 部署边界
+
+项目负责人已完成实机单摄链路调试与测试。板端 `perception` 使用 `camera1` 拉起相机、YOLO、近距校准、框口判定和物块定位。下一步直接按[行为树手调手册](bt_manual_test.md)联调。板端检测模型为 `/opt/models/modelv2.rknn`，`conf_threshold=0.55`。实机配置以板卡当前文件为准。
 
 | 环境 | 用途 | 已知情况 |
 |---|---|---|
@@ -15,7 +17,7 @@
 
 - 不交叉编译：在目标机上 `catkin build`。端侧为 aarch64 + Ubuntu 20.04，与主机同发行版，依赖来源一致（见 §2）。
 - 本工作空间 `extends` 为空，只依赖 `/opt/ros/noetic`；端侧执行 `catkin config --extend /opt/ros/noetic` 即可，不需要额外工作空间（曾 extend 过 `/home/feng/ROS/INSTALL/devel`，现已不再使用）。
-- 端侧仓库位置 `~/ROS/rescue_robot`，部署分支 `feng/deploy`；git 访问方式见 §2.1。
+- 端侧仓库位置 `~/ROS/rescue_robot`，以板卡当前分支和工作区为部署基准。Git 访问方式见 §2.1。
 
 ## 2. 依赖与编译
 
@@ -61,7 +63,7 @@ source devel/setup.bash
 
 ## 3. 设备号与权限
 
-`/dev/videoX` 随插拔/上电顺序变化，两路相机可能互换。实机必须固定设备名。
+`/dev/videoX` 可能随插拔或上电顺序变化。重新部署时核对 `camera1_device` 指向当前采集节点，固定路径可参考下方模板。
 
 - **一个 UVC 相机通常暴露两个 video 节点**（采集 + metadata）。端侧实测：`/dev/video0` 为采集、`/dev/video1` 为 metadata（在 metadata 节点上 `v4l2-ctl --list-formats` 无输出）。udev 规则会让两个节点都拿到符号链接，launch 中要填采集节点对应的那个。
 - 端侧运行用户 `cat` 已在 `video` 组，无需额外授权。
@@ -78,8 +80,7 @@ udevadm info --attribute-walk --name=/dev/video0
 
 ```
 # /etc/udev/rules.d/99-rescue-cameras.rules
-SUBSYSTEM=="video4linux", ATTRS{serial}=="<序列号1>", SYMLINK+="camera_left"
-SUBSYSTEM=="video4linux", ATTRS{serial}=="<序列号2>", SYMLINK+="camera_right"
+SUBSYSTEM=="video4linux", ATTRS{serial}=="<相机序列号>", ATTR{index}=="0", SYMLINK+="rescue_camera"
 ```
 
 ```bash
@@ -88,7 +89,7 @@ sudo udevadm control --reload-rules && sudo udevadm trigger
 
 3. 权限：运行用户需在 `video` 组（`sudo usermod -aG video $USER`，重新登录生效）。节点启动时会检查设备存在、是否为字符设备、是否可读写，失败会在日志中给出原因。
 
-4. launch 中把 `camera*_device` 指向符号链接（如 `/dev/camera_left`），不要继续用 `/dev/videoX`。
+4. 采用固定符号链接时，核对其指向采集节点，再按板端配置规则使用 `camera1_device`。
 
 ### 3.1 下位机串口设备
 
@@ -115,25 +116,25 @@ SUBSYSTEM=="tty", ATTRS{idVendor}=="<VID>", ATTRS{idProduct}=="<PID>", ATTRS{ser
 本地的 BisonCam / GEMBIRD 只是调试用；端侧相机的支持范围需按实测确认：
 
 ```bash
-v4l2-ctl -d /dev/camera_left --list-formats-ext   # 分辨率/帧率/像素格式
-v4l2-ctl -d /dev/camera_left --list-ctrls         # 曝光/对焦等控制项
+v4l2-ctl -d /dev/video0 --list-formats-ext   # 分辨率/帧率/像素格式
+v4l2-ctl -d /dev/video0 --list-ctrls         # 曝光/对焦等控制项
 ```
 
 **端侧实测记录（2026-11-27，Realtek `0bda:5844` USB UVC 相机）**
 
 - 像素格式：`MJPG` 与 `YUYV`；分辨率最高 1280×720，640×480 可用；描述符声明 30 fps
-- **实际出图帧率只有约 16.1–16.6 fps**（绕开 ROS 用 `v4l2-ctl --stream-mmap` 实测，MJPG/YUYV 相同），节点发布的 `rostopic hz` 也是 16.6 Hz。这是相机本身的能力，不是软件瓶颈——后续感知/推理节拍按 ~16 fps 设计
-- **部署取 `1280×720` + `mjpeg`**（`launch/dual_usb_cam.launch` 默认值）：720p YUYV 单路约 30 MB/s，两路超出 USB 2.0 单控制器能力，必须用 MJPG 压缩。MJPG 在 0.3.7 下走 FFmpeg 解码，每帧刷 `No accelerated colorspace conversion found from yuv422p to rgb24`，属已知现象，不影响出图与帧率
+- 当时的相机出图约 16.1–16.6 fps，`v4l2-ctl --stream-mmap` 和 ROS 图像话题测量一致。当前单摄的节拍按当前配置实测。
+- **部署取 `1280×720` + `mjpeg`**（`launch/dual_usb_cam.launch` 默认值）：单摄使用 MJPG 压缩控制 USB 带宽。MJPG 在 0.3.7 下走 FFmpeg 解码，每帧刷 `No accelerated colorspace conversion found from yuv422p to rgb24`，属已知现象，不影响出图与帧率
 - 曝光/亮度可控项：`brightness`、`exposure_auto`、`exposure_absolute`、`gamma`；无对焦控制（定焦）
 - 供电：插拔相机瞬间端侧**重启过一次**，疑似 USB 供电浪涌。实机建议使用带外部供电的 USB HUB，不要直接吃板子 USB 口的电
 
 通用参数说明：
 
-- `pixel_format`、`width`、`height`、`framerate` 只能填相机实际支持的值；`usb_cam` 设置失败时通常只警告，实际仍按驱动协商值出图。`framerate` 填 30 时相机仍只给 ~16.6 fps，`rostopic hz` 偏低属预期。
+- `pixel_format`、`width`、`height`、`framerate` 按相机支持值配置。`usb_cam` 设置失败时通常只打印警告，出图仍以驱动协商值为准。用 `rostopic hz` 记录当前实测帧率。
 - `color_format`（0.3.7 新增）默认 `yuv422p`，与 usb_cam 自带节点默认值一致；相机不支持时一般无需改。
 - `exposure_auto` / `focus_auto` 默认 `-1`（不改驱动默认）；实机若需要固定曝光/对焦，用 `v4l2-ctl` 确认可用值后再填入 launch。
-- 带宽：YUYV 640×480 单路约 10 MB/s、1280×720 单路约 30 MB/s（按实测 16.6 fps 计），720p 两路 YUYV 超出 USB 2.0；部署用 MJPG 压缩，实际占用远低于 YUYV 估算值。若确实出现 `select timeout`，缓解顺序：降分辨率 → 降帧率 → 分插不同 USB 控制器。
-- 启动策略：某一路启动失败时节点会记录错误并继续运行另一路；只有两路都不可用才退出（退出码 1）。运行中某一路掉线仍会触发 `usb_cam` 内部 `exit()`，见 §7。
+- 带宽：YUYV 640×480 单路约 10 MB/s、1280×720 单路约 30 MB/s（按实测 16.6 fps 计），部署用 MJPG 压缩，实际占用低于 YUYV 估算值。若出现 `select timeout`，先核对连接、供电和实际协商值。
+- 单摄启动失败时记录设备错误，所有已启用设备均不可用时退出（退出码 1）。运行中采集超时也可能由 `usb_cam` 终止进程，见 §7。
 
 ## 5. 标定与 TF
 
@@ -141,7 +142,7 @@ v4l2-ctl -d /dev/camera_left --list-ctrls         # 曝光/对焦等控制项
 
 ```bash
 rosrun camera_calibration cameracalibrator.py --size 8x6 --square 0.025 \
-  image:=/camera_left/image_raw camera:=/camera_left
+  image:=/camera1/image_raw camera:=/camera1
 ```
 
 - 标定 YAML 建议放在 `/home/<user>/.ros/camera_info/<camera_name>.yaml` 或包内 `config/`，通过 `camera*_info_url` 传入（`file://` 或 `package://`）。
@@ -163,7 +164,7 @@ rosrun camera_calibration cameracalibrator.py --size 8x6 --square 0.025 \
 
 ## 7. 健壮性与守护
 
-- `usb_cam` 在采集 `select` 超时（5 s）时直接 `exit(EXIT_FAILURE)`；由于采集在独立线程中，**一路掉线会终止整个进程**，另一路也会停止。这是上游行为，本节点无法拦截（0.3.6/0.3.7 行为一致，端侧掉线场景尚未实测）。
+- `usb_cam` 在采集 `select` 超时（5 s）时直接 `exit(EXIT_FAILURE)`；这会终止相机采集进程。这是上游行为，本节点无法拦截（0.3.6/0.3.7 行为一致，端侧掉线场景尚未实测）。
 - 进程退出后的自动恢复手段：
   - `roslaunch rescue_control dual_usb_cam.launch respawn:=true`；
   - 或用 systemd 守护（示例）：
@@ -172,7 +173,7 @@ rosrun camera_calibration cameracalibrator.py --size 8x6 --square 0.025 \
 # /etc/systemd/system/rescue-cameras.service
 # 将 User/路径/ROS_IP 替换为实机实际值；需要远程看图时 ROS_IP 改为机器人局域网地址。
 [Unit]
-Description=rescue_control dual USB cameras
+Description=rescue_control USB camera
 After=network.target
 
 [Service]
@@ -189,18 +190,17 @@ WantedBy=multi-user.target
 ```
 
 - 启动失败日志已包含设备路径、errno 与处理建议，可直接用于现场排查。
-- 若需要"单路掉线不影响另一路"，必须把两路拆成两个进程（两个 `usb_cam_node`），或在固件/驱动层解决；当前单进程双线程方案做不到进程级隔离。
 
 ## 8. 部署检查清单
 
 - [ ] 目标机 ROS 版本为 Noetic，`usb_cam` 为 **0.3.7**（与节点接口一致）
 - [ ] 端侧 `git fetch` 可用（部署密钥生效，见 §2.1）
 - [ ] `catkin config --extend /opt/ros/noetic`，`catkin build rescue_control` 通过
-- [ ] udev 规则生效，`/dev/camera_left`、`/dev/camera_right` 可读写
-- [ ] 两路相机单独测试均能出图（`rosrun usb_cam usb_cam_node`）
+- [ ] `camera1_device` 指向可用的采集节点，配置了固定路径时检查链接可读写
+- [ ] `/camera1/image_raw` 正常出图
 - [ ] 画面亮度正常（端侧曾出现全黑帧，先排查镜头盖/环境光/曝光）
-- [ ] 两路同时运行无 `select timeout`（部署配置为 1280×720 + MJPG）
-- [ ] 每路相机已标定，`camera_info_url` 指向实机标定文件
+- [ ] 单摄采集时无 `select timeout`（板卡配置为 1280×720 + MJPG）
+- [ ] 按实际使用的标定方式复核 `camera1` 对应的标定配置
 - [ ] `frame_id` 与实机 URDF/TF 一致（`rosrun tf tf_echo base_link camera1_link`）
 - [ ] `use_sim_time=false`，图像时间戳正常（`rostopic hz` 与 `rostopic echo --noarr` 检查 stamp）
 - [ ] `ROS_IP`/`ROS_HOSTNAME` 按现场网络设置，`rqt_image_view` 可远程查看
@@ -215,8 +215,7 @@ WantedBy=multi-user.target
 | 编号 | 项目 | 需要的信息 | 影响 |
 |---|---|---|---|
 | D-01 | ~~端侧上位机型号与系统版本~~ | **已闭环（2026-11-27）**：LubanCat-4 V1 / Ubuntu 20.04.6 / ROS Noetic desktop-full | 已确定 |
-| D-02 | 实机两路相机型号、序列号、支持格式 | 已实测一路（Realtek `0bda:5844`，MJPG/YUYV，实际 ~16.5 fps）；第二路待定 | launch 参数、带宽策略 |
-| D-03 | 两路相机的 USB 拓扑（是否同控制器） | 当前单路经 HUB 接 USB 2.0 控制器；双路拓扑待定 | 是否需要 MJPG/降分辨率 |
+| D-02 | 当前单摄的采集格式与帧率 | 换相机或改配置时按驱动和话题实测复核 | launch 参数、带宽策略 |
 | D-04 | 标定文件存放位置与命名 | 感知/控制侧 | `camera_info_url` |
 | D-05 | 实机相机 frame 命名与俯仰角 | 机械/感知 | `frame_id`、外参 |
 | D-06 | 是否需要远程图传（压缩插件） | 队伍分工 | 网络带宽预算 |
@@ -226,6 +225,7 @@ WantedBy=multi-user.target
 
 | 版本 | 日期 | 变更 | 维护人 |
 |---|---|---|---|
+| 0.5 | 2026-12-13 | 更新实机单摄配置与行为树联调入口 | 控制侧 |
 | 0.4 | 2026-11-28 | 落实部署参数：串口改板载 `/dev/ttyS0`（50 Hz 重发 / 0.2 s 超时 / 1.0 s 重连）；相机默认 1280×720 + MJPG；检查清单改用 `decision_sim.py` | 控制侧 |
 | 0.3 | 2026-11-28 | 新增 §3.1 下位机串口设备（udev 固定、`dialout` 权限、自动重连）；检查清单补串口项；新增 D-07 | 控制侧 |
 | 0.2 | 2026-11-27 | 端侧落实为 LubanCat-4 V1（Ubuntu 20.04.6 / ROS Noetic desktop-full）；`usb_cam` 两端统一 **0.3.7** 并为节点补齐 `color_format` 适配；新增 §2.1 端侧 Git 访问（`ssh.github.com:443` + 部署密钥）；补端侧相机实测（~16.5 fps、推荐 YUYV、供电浪涌风险）；纠正 `extend` 说明；关闭 D-01 | 控制侧 |

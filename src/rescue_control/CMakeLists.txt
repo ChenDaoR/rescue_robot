@@ -19,6 +19,8 @@ find_package(catkin REQUIRED COMPONENTS
   message_generation
 )
 find_package(Threads REQUIRED)
+find_package(Boost REQUIRED COMPONENTS filesystem)
+find_package(OpenCV REQUIRED COMPONENTS core imgproc imgcodecs)
 
 # BehaviorTree.CPP 4.11：安装前缀默认 ~/opt/btcpp-4.11，可用 -DBTCPP_PREFIX=... 覆盖。
 set(BTCPP_PREFIX "$ENV{HOME}/opt/btcpp-4.11" CACHE PATH "BehaviorTree.CPP install prefix")
@@ -101,6 +103,7 @@ add_dependencies(bt_smoke_test
 # 决策主节点：世界状态缓存 + 外层守卫 + 行为树 tick。
 add_executable(decision_node
   src/decision_node.cpp
+  src/bt_nodes/dataset_capture.cpp
   src/decision/world_model.cpp
   src/decision/field_layout.cpp
   src/bt_nodes/guards.cpp
@@ -130,6 +133,7 @@ set_target_properties(decision_node PROPERTIES
 target_link_libraries(decision_node
   ${catkin_LIBRARIES}
   BT::behaviortree_cpp
+  dataset_recorder
 )
 add_dependencies(decision_node
   ${${PROJECT_NAME}_EXPORTED_TARGETS}
@@ -144,6 +148,17 @@ target_link_libraries(dual_usb_cam_node
   Threads::Threads
 )
 
+# 数据集采集独立于 RKNN 推理，主机可用合成图像验证。
+add_library(dataset_recorder STATIC src/dataset_recorder.cpp)
+target_include_directories(dataset_recorder PRIVATE ${OpenCV_INCLUDE_DIRS})
+target_link_libraries(dataset_recorder
+  ${catkin_LIBRARIES}
+  ${OpenCV_LIBS}
+  Boost::filesystem
+)
+add_executable(yolo_dataset_capture_node src/yolo_dataset_capture_node.cpp)
+target_link_libraries(yolo_dataset_capture_node dataset_recorder)
+
 # YOLO11 RKNN 检测节点。推理代码取自 Rockchip RKNN 样例（Apache-2.0），
 # 只改了类别数、标签路径与阈值参数化，以及去掉每帧打印。
 # RKNN 运行时与 RGA 只有板端（aarch64）才有，主机上自动跳过该节点。
@@ -151,7 +166,6 @@ find_library(RKNNRT_LIB rknnrt PATHS /usr/lib /usr/lib/aarch64-linux-gnu)
 find_library(RGA_LIB rga PATHS /usr/lib /usr/lib/aarch64-linux-gnu)
 if(RKNNRT_LIB AND RGA_LIB AND EXISTS "/usr/include/rga/im2d.h")
   # 只用 OpenCV 画 debug 带框图，不用 cv_bridge（板端导入异常）
-  find_package(OpenCV REQUIRED COMPONENTS core imgproc)
   add_executable(yolo11_detector
     src/yolo11_node.cpp
     src/yolo/yolo11.cc
@@ -165,7 +179,8 @@ if(RKNNRT_LIB AND RGA_LIB AND EXISTS "/usr/include/rga/im2d.h")
     ${catkin_LIBRARIES}
     ${RKNNRT_LIB}
     ${RGA_LIB}
-    ${OpenCV_LIBS}
+    opencv_core
+    opencv_imgproc
     dl
     Threads::Threads
   )
@@ -181,6 +196,7 @@ else()
 endif()
 
 install(TARGETS dual_usb_cam_node serial_bridge_node bt_smoke_test decision_node
+  yolo_dataset_capture_node
   RUNTIME DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
 )
 
