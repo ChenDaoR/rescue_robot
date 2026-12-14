@@ -1,3 +1,4 @@
+#include <rescue_control/servo_limits.h>
 #include <rescue_control/bt_nodes/transport_safe_zone.h>
 
 #include <geometry_msgs/Twist.h>
@@ -18,7 +19,7 @@ constexpr double kDegToRad = kPi / 180.0;
 // 末端对位的最小速度：低于这个值三轮底盘可能克服不了静摩擦，
 // 会在离目标几厘米处停住，最后被 align_timeout 判失败。
 constexpr double kMinApproachSpeed = 0.05;  // m/s
-// 100° 推入前的近端对中（复用 /decision/fine_align_feedback）。
+// 135° 推入前的近端对中（复用 /decision/fine_align_feedback）。
 constexpr double kFineFeedbackTimeout = 0.3;  // s，反馈新鲜度
 constexpr double kFineWaitTimeout = 2.0;      // s，完全没有反馈就失败
 constexpr double kFineAlignTimeout = 4.0;     // s，对中总超时；超时仍有反馈则告警并推进
@@ -70,11 +71,11 @@ BT::PortsList TransportToSafeZone::providedPorts()
                                  "extra CCW rotation of the planned route in "
                                  "the map frame, deg"),
            BT::InputPort<double>("pre_push_distance", 0.12,
-                                 "160 deg pre-push distance before lifting, m"),
+                                 "pre-push distance before lifting, m"),
            BT::InputPort<double>("pre_push_speed", 0.08,
-                                 "160 deg pre-push speed, m/s"),
+                                 "pre-push speed, m/s"),
            BT::InputPort<double>("transport_speed", 0.30,
-                                 "max translation speed while at 155 deg, m/s"),
+                                 "max translation speed during transport, m/s"),
            BT::InputPort<double>("transport_pos_gain", 1.5,
                                  "position error to velocity gain, 1/s"),
            BT::InputPort<double>("transport_yaw_gain", 2.0,
@@ -94,8 +95,10 @@ BT::PortsList TransportToSafeZone::providedPorts()
            BT::InputPort<double>("pose_settle", 0.3,
                                  "zero-speed settle after staging, s"),
            BT::InputPort<double>("lift_settle", 0.5,
-                                 "settle after servo 155 deg, s"),
-           BT::InputPort<double>("push_angle_deg", 100.0,
+                                 "settle after transport command, s"),
+           BT::InputPort<double>("transport_angle_deg", 145.0,
+                                 "servo angle while transporting, degrees"),
+           BT::InputPort<double>("push_angle_deg", 135.0,
                                  "servo angle for the final push, deg"),
            BT::InputPort<double>("push_speed", 0.12,
                                  "final push speed, m/s"),
@@ -176,6 +179,7 @@ BT::NodeStatus TransportToSafeZone::onStart()
       !need("align_dwell", align_dwell_) ||
       !need("pose_settle", pose_settle_) ||
       !need("lift_settle", lift_settle_) ||
+      !need("transport_angle_deg", transport_angle_deg_) ||
       !need("push_angle_deg", push_angle_deg_) ||
       !need("push_speed", push_speed_) ||
       !need("push_timeout", push_timeout_) ||
@@ -236,11 +240,13 @@ BT::NodeStatus TransportToSafeZone::onStart()
     phase_ = Phase::kDone;
     return BT::NodeStatus::FAILURE;
   }
-  if (servo_id_ != 1 && servo_id_ != 2)
+  if (!servoAngleAllowed(servo_id_, transport_angle_deg_) ||
+      !servoAngleAllowed(servo_id_, push_angle_deg_))
   {
-    ROS_WARN("[TransportToSafeZone:%s] invalid servo_id %d, using 2",
-             name().c_str(), servo_id_);
-    servo_id_ = 2;
+    ROS_ERROR("[%s] invalid servo id or angle for servo %d", name().c_str(), servo_id_);
+    publishZero();
+    phase_ = Phase::kDone;
+    return BT::NodeStatus::FAILURE;
   }
 
   const auto now = std::chrono::steady_clock::now();
@@ -319,7 +325,7 @@ BT::NodeStatus TransportToSafeZone::onRunning()
         move_y0_ = world_->odom().y;
         yaw0_ = world_->odom().yaw;
         ROS_INFO("[TransportToSafeZone:%s] pre-push %.3f m at %.3f m/s "
-                 "with frame at 160 deg", name().c_str(), pre_push_distance_,
+                 "with frame enclosed", name().c_str(), pre_push_distance_,
                  pre_push_speed_);
       }
 
@@ -328,11 +334,12 @@ BT::NodeStatus TransportToSafeZone::onRunning()
       if (moved >= pre_push_distance_)
       {
         publishZero();
-        sendServo(155.0);
+        sendServo(transport_angle_deg_);
         phase_start_ = now;
-        phase_ = Phase::kLift155;
+        phase_ = Phase::kTransportSettle;
         ROS_INFO("[TransportToSafeZone:%s] pre-push done: %.3f / %.3f m; "
-                 "frame -> 155 deg", name().c_str(), moved, pre_push_distance_);
+                 "frame -> %.1f deg", name().c_str(), moved,
+                 pre_push_distance_, transport_angle_deg_);
         return BT::NodeStatus::RUNNING;
       }
 
@@ -349,7 +356,7 @@ BT::NodeStatus TransportToSafeZone::onRunning()
       return BT::NodeStatus::RUNNING;
     }
 
-    case Phase::kLift155:
+    case Phase::kTransportSettle:
       publishZero();
       if (secondsSince(phase_start_) >= lift_settle_)
       {

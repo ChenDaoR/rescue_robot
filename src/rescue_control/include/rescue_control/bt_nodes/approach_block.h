@@ -13,7 +13,7 @@ namespace rescue_control
 // 追一个地图点直到停在 standoff 距离，并让目标位于车头 +x 方向。
 // 目标点由 SelectTarget 写入黑板；靠近过程中用同类检测按位置门限关联并
 // 做 EMA 刷新，短暂丢失靠里程计推算，超过 lock_timeout 才失败。
-// 舵机保持 135° 常态，接近过程中可以用框自然推动物块。
+// 舵机保持 110° 常态，接近过程中可以用框自然推动物块。
 class ApproachBlock : public BT::StatefulActionNode
 {
 public:

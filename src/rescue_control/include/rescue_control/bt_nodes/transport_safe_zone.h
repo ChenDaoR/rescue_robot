@@ -11,15 +11,15 @@
 namespace rescue_control
 {
 
-// 流程三：把 160° 框住的物块运到本方安全区并推入。
+// 流程三：把 145° 框住的物块运到本方安全区并推入。
 //
 // 状态机：
-//   kPrePush   保持 160°，沿当前车头低速把物块推离块堆一小段；
-//   kLift155   舵机抬到 155°，之后运输全程保持 155°；
+//   kPrePush   保持 145°，沿当前车头低速把物块推离块堆一小段；
+//   kTransportSettle   切换到运输姿态，等待稳定；
 //   kPlan      按 spawn/safe_zone/target_class 计算对位点、推进终点和安全区矩形；
 //   kTranslate 先纯平移（wz=0）到对位点，不边转边走；
 //   kRotateToEntry 到位后原地转到入口朝向（车头正对安全区入口）；
-//   kPushArm   舵机切 100°，等机构到位；
+//   kPushArm   舵机切 135°，等机构到位；
 //   kFineAlign 用 near_align 反馈把物块对到框中心（类似流程二 FineAlign）；
 //   kPush      沿入口方向低速前推，按里程计位移判定推进完成；
 //   kHandoff   后退一小段，交给流程二重新搜索。
@@ -42,7 +42,7 @@ private:
   enum class Phase
   {
     kPrePush,
-    kLift155,
+    kTransportSettle,
     kPlan,
     kTranslate,
     kRotateToEntry,
@@ -94,7 +94,8 @@ private:
   double align_dwell_ = 0.2;
   double pose_settle_ = 0.3;
   double lift_settle_ = 0.5;
-  double push_angle_deg_ = 100.0;
+  double transport_angle_deg_ = 145.0;
+  double push_angle_deg_ = 135.0;
   double push_speed_ = 0.12;
   double push_timeout_ = 8.0;
   double push_servo_settle_ = 0.5;

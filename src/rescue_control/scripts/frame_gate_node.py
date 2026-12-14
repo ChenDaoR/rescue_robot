@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""近端框口判定节点：共用相机图像中的 135° 框口 -> FrameGateFeedback。
+"""近端框口判定节点：共用相机图像中的 110° 框口 -> FrameGateFeedback。
 
 标定思路：
-  - 在 135° 常态、空框状态下拍一张图，标出框口四角（归一化图像坐标）；
+  - 在 110° 常态、空框状态下拍一张图，标出框口四角（归一化图像坐标）；
   - 框口按“底部开放”处理：只判上边、左边、右边，近边在画面外，不判；
   - 用 bbox 上边的两个角（缩放后）判定是否落在框口内：
       当前标定的框口向下张开，bbox 轴对齐，上边两个角是最远/最窄的约束，
@@ -12,8 +12,8 @@
   - 非对称余量：
       safe_margin 判定“这一块稳稳可套”时向内收；
       risk_extra  判定“别的块会不会被一起套”时向外扩；
-  - 框内或压框边的目标总共恰好 1 个即 suitable（135° 半框住即可）；
-  - 只有舵机在 135° 时才判定；155° 打散过程直接发 valid=false；
+  - 框内或压框边的目标总共恰好 1 个即 suitable（110° 半框住即可）；
+  - 只有舵机在 110° 时才判定；145° 打散过程直接发 valid=false；
   - 目标、其他类、危险类都使用同一套“开放框口 + 上边两点”的判定。
 
 不做运动控制；微调、前推、抬落框、后退由 AdaptiveCaptureSearch 技能节点执行。
@@ -62,11 +62,11 @@ class FrameGateNode(object):
         self.risk_extra = float(rospy.get_param('~risk_extra', 0.01))
         self.legacy_inside_margin = rospy.get_param('~inside_margin', None)
 
-        # 只在 135° 常态下判定；155° 打散过程不检测。
+        # 只在 110° 常态下判定；145° 打散过程不检测。
         self.servo_cmd_topic = rospy.get_param(
             '~servo_cmd_topic', '/decision/cmd_servo')
         self.servo_id = int(rospy.get_param('~servo_id', 2))
-        self.valid_angle_deg = float(rospy.get_param('~valid_angle_deg', 135.0))
+        self.valid_angle_deg = float(rospy.get_param('~valid_angle_deg', 110.0))
         self.angle_tol_deg = float(rospy.get_param('~angle_tol_deg', 4.0))
         self.servo_valid_delay = float(
             rospy.get_param('~servo_valid_delay', 0.2))
@@ -146,6 +146,8 @@ class FrameGateNode(object):
         if int(msg.id) != self.servo_id:
             return
         angle = float(msg.angle_deg)
+        if not math.isfinite(angle) or (self.servo_id == 2 and not 110 <= angle <= 150):
+            return
         now = time.monotonic()
         with self.lock:
             changed = (self.servo_angle is None or
@@ -161,7 +163,7 @@ class FrameGateNode(object):
         if angle is None or stamp is None:
             return False, 'servo_unknown', angle
         if abs(angle - self.valid_angle_deg) > self.angle_tol_deg:
-            return False, 'not_135', angle
+            return False, 'not_at_rest', angle
         if now - stamp < self.servo_valid_delay:
             return False, 'servo_settling', angle
         return True, '', angle
@@ -312,7 +314,7 @@ class FrameGateNode(object):
 
     def _log(self, now, state, text):
         # 舵机未就绪状态只在状态变化时打印；正常判定状态最多每 5 s 一条。
-        periodic = state not in ('servo_unknown', 'not_135', 'servo_settling')
+        periodic = state not in ('servo_unknown', 'not_at_rest', 'servo_settling')
         if state != self.last_state or \
                 (periodic and now - self.last_log_time >= 5.0):
             self.last_state = state
@@ -389,7 +391,7 @@ class FrameGateNode(object):
             inside_target = len(safe_targets)
             partial_target = len(risky_targets)
             # 框口内或压框边的目标总共只有 1 个即认为可套取：
-            # 135° 常态下物块通常就是“半框住”（框口底边开放），
+            # 110° 常态下物块通常就是“半框住”（框口底边开放），
             # 这属于正常套取状态，不能因为 partial 就判成不可套。
             in_frame_target = inside_target + partial_target
             suitable = (in_frame_target == 1 and inside_other == 0)

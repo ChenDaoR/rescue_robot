@@ -2,6 +2,7 @@
   <arg name="tree_file" default="$(find rescue_control)/bt/main.xml"/>
   <arg name="tick_rate" default="20.0"/>
   <arg name="zero_on_abort" default="true"/>
+  <arg name="dataset_capture_config" default="$(find rescue_control)/config/bt_dataset_capture.yaml"/>
 
   <!-- flow0：越障出发。慢速直行 + 里程计航向闭环；过坎期间视觉不参与。
        departure_distance 会从 charge_distance 里扣除，保证总里程不变。 -->
@@ -33,7 +34,7 @@
   <arg name="near_max_vy" default="0.3"/>                <!-- m/s，横移限幅 -->
   <arg name="near_vy_deadband" default="0.01"/>          <!-- 归一化死区 -->
   <arg name="near_trigger_dwell" default="0.05"/>        <!-- s，目标在框内确认时间 -->
-  <arg name="scatter_extra_distance" default="0.25"/>     <!-- m，触发后追加前冲 -->
+  <arg name="scatter_extra_distance" default="0.35"/>     <!-- m，触发后追加前冲 -->
   <arg name="scatter_speed" default="0.6"/>              <!-- m/s，追加前冲速度 -->
   <arg name="scatter_spin_deg" default="60.0"/>          <!-- deg，固定自转角度 -->
   <arg name="scatter_spin_wz" default="2.5"/>            <!-- rad/s，自转速度 -->
@@ -42,27 +43,28 @@
   <arg name="scatter_spin_timeout" default="5.0"/>       <!-- s -->
   <!-- 打散动作（流程一触发后 / 流程二打散周期共用）：
        框降中间角 -> 前进 -> 原地自转一周 -> 框抬回常态角。 -->
-  <arg name="scatter_mid_angle_deg" default="155.0"/>    <!-- deg，打散中间角 -->
+  <arg name="scatter_mid_angle_deg" default="145.0"/>    <!-- deg，打散中间角 -->
   <arg name="scatter_mid_settle" default="0.2"/>         <!-- s，降框后等待 -->
   <arg name="scatter_turn_deg" default="360.0"/>         <!-- deg，自转角度 -->
   <arg name="scatter_turn_wz" default="2.5"/>            <!-- rad/s，自转速度 -->
   <arg name="scatter_turn_dir" default="-1"/>             <!-- +1 逆时针 / -1 顺时针 -->
   <arg name="scatter_turn_timeout" default="8.0"/>       <!-- s -->
-  <arg name="scatter_rest_angle_deg" default="135.0"/>   <!-- deg，打散后常态角 -->
+  <arg name="scatter_rest_angle_deg" default="110.0"/>   <!-- deg，打散后常态角 -->
   <arg name="scatter_rest_settle" default="0.2"/>        <!-- s，抬回后等待 -->
 
-  <!-- flow1 结束后的补打散：抬框 90° -> 落平 135°，不经过 160°。
-       只发两条舵机指令，落平后正好接着流程二后退。 -->
+  <!-- 备用补打散：独立测试抬框、打散、恢复常态。
+       由独立 XML 启动，正式树不调用。 -->
   <arg name="slam_enable" default="true"/>
-  <arg name="slam_lift_angle_deg" default="90.0"/>     <!-- deg，抬起 -->
+  <arg name="slam_lift_angle_deg" default="110.0"/>     <!-- deg，抬起 -->
   <arg name="slam_lift_settle" default="0.6"/>         <!-- s -->
-  <arg name="slam_down_angle_deg" default="135.0"/>    <!-- deg，落平 -->
+  <arg name="slam_down_angle_deg" default="145.0"/>    <!-- deg，落平 -->
   <arg name="slam_down_settle" default="0.8"/>         <!-- s -->
   <arg name="slam_cycles" default="1"/>                <!-- 抬落次数 -->
 
-  <!-- 预备：抬框。已标定：2 号舵机，抬起 90°（常态 135°，放下框住 160°）。 -->
+  <!-- 预备：抬框。已标定：2 号舵机，抬起 110°（常态 110°，放下框住 145°）。 -->
   <arg name="servo_id" default="2"/>
-  <arg name="lift_angle_deg" default="90.0"/>    <!-- 抬起角度 -->
+  <arg name="init_angle_deg" default="110.0"/>
+  <arg name="lift_angle_deg" default="110.0"/>    <!-- 抬起角度 -->
   <arg name="lift_settle" default="1.0"/>        <!-- s，发指令后等待机构到位 -->
 
   <!-- flow1 视觉伺服：用 blocks_camera 的整堆质心方位修正航向。 -->
@@ -74,7 +76,7 @@
   <arg name="servo_range_min" default="0.2"/>      <!-- m，有效检测距离下限 -->
   <arg name="servo_range_max" default="1.7"/>      <!-- m，有效检测距离上限 -->
 
-  <!-- flow2：后退到观测位、选目标、粗靠近。全流程舵机保持 135° 常态。 -->
+  <!-- flow2：后退到观测位、选目标、粗靠近。全流程舵机保持 110° 常态。 -->
   <arg name="backoff_speed" default="0.35"/>          <!-- m/s，倒车速度 -->
   <arg name="backoff_max_distance" default="0.6"/>    <!-- m，最大倒车距离 -->
   <arg name="backoff_segment_settle" default="0.30"/> <!-- s，每段停车稳定时间 -->
@@ -109,13 +111,13 @@
   <arg name="gate_guard_window" default="0.5"/>       <!-- s，抬框前框口复核窗口 -->
   <arg name="gate_guard_min_suitable" default="2"/>    <!-- 次，窗口内最少 suitable 采样 -->
   <arg name="gate_guard_timeout" default="3.0"/>      <!-- s，复核等待超时 -->
-  <arg name="enclose_angle_deg" default="160.0"/>     <!-- deg，落下框住 -->
+  <arg name="enclose_angle_deg" default="145.0"/>     <!-- deg，落下框住 -->
   <arg name="enclose_settle" default="1.0"/>          <!-- s -->
 
   <!-- flow2：框内数量判定 + 自适应搜索。
        近端框口节点由 frame_gate.launch 启动，这里只配置搜索执行参数。 -->
   <arg name="frame_gate_topic" default="/decision/frame_gate_feedback"/>
-  <arg name="capture_hold_settle" default="0.3"/>         <!-- s，确认 135° 常态 -->
+  <arg name="capture_hold_settle" default="0.3"/>         <!-- s，确认 110° 常态 -->
   <arg name="capture_micro_speed" default="0.15"/>        <!-- m/s，微调速度 -->
   <arg name="capture_micro_step_distance" default="0.05"/><!-- m，单次微调位移 -->
   <arg name="capture_micro_max_steps" default="5"/>       <!-- 微调最大步数 -->
@@ -156,15 +158,15 @@
   <arg name="post_enclose_timeout" default="3.0"/>       <!-- s，微转总超时 -->
 
   <!-- flow3：运输到本方安全区。
-       160° 先推离块堆 → 155° 带块运输 → 对位 → 100° 推入 → 后退交接。 -->
+       145° 先推离块堆 → 145° 带块运输 → 对位 → 135° 推入 → 后退交接。 -->
   <arg name="flow3_stage_distance" default="0.5"/>      <!-- m，安全区入口到对位点 -->
   <arg name="flow3_push_distance" default="0.5"/>       <!-- m，对位点再前推距离 -->
   <arg name="flow3_sub_area_offset" default="0.22"/>     <!-- m，物资/伤员半区横向偏移 -->
   <arg name="flow3_zone_margin" default="0.10"/>         <!-- m，安全区矩形外扩 -->
   <arg name="flow3_map_rotation_deg" default="0"/>    <!-- deg，规划路线在地图系额外逆时针旋转 -->
-  <arg name="flow3_pre_push_distance" default="0.12"/>   <!-- m，160° 预推距离 -->
-  <arg name="flow3_pre_push_speed" default="0.08"/>      <!-- m/s，160° 预推速度 -->
-  <arg name="flow3_transport_speed" default="0.30"/>     <!-- m/s，155° 运输限速 -->
+  <arg name="flow3_pre_push_distance" default="0.12"/>   <!-- m，145° 预推距离 -->
+  <arg name="flow3_pre_push_speed" default="0.08"/>      <!-- m/s，145° 预推速度 -->
+  <arg name="flow3_transport_speed" default="0.30"/>     <!-- m/s，145° 运输限速 -->
   <arg name="flow3_transport_pos_gain" default="1.5"/>   <!-- 1/s，位置误差->速度 -->
   <arg name="flow3_transport_yaw_gain" default="2.0"/>   <!-- 1/s，角度误差->角速度 -->
   <arg name="flow3_transport_max_wz" default="0.8"/>     <!-- rad/s，运输角速度限幅 -->
@@ -175,11 +177,12 @@
   <arg name="flow3_align_timeout" default="12.0"/>       <!-- s，对位超时 -->
   <arg name="flow3_align_dwell" default="0.2"/>          <!-- s，对位稳定时间 -->
   <arg name="flow3_pose_settle" default="0.3"/>          <!-- s，对位后停稳 -->
-  <arg name="flow3_lift_settle" default="0.5"/>          <!-- s，抬 155° 后等待 -->
-  <arg name="flow3_push_angle_deg" default="128"/>     <!-- deg，推入时舵机角 -->
+  <arg name="flow3_transport_angle_deg" default="145.0"/>
+  <arg name="flow3_lift_settle" default="0.5"/>          <!-- s，切换运输姿态后等待 -->
+  <arg name="flow3_push_angle_deg" default="135"/>     <!-- deg，推入时舵机角 -->
   <arg name="flow3_push_speed" default="0.6"/>          <!-- m/s，推入速度 -->
   <arg name="flow3_push_timeout" default="8.0"/>         <!-- s，推入超时 -->
-  <arg name="flow3_push_servo_settle" default="0.5"/>    <!-- s，切 100° 后等待 -->
+  <arg name="flow3_push_servo_settle" default="0.5"/>    <!-- s，切 135° 后等待 -->
   <arg name="flow3_push_settle" default="0.2"/>          <!-- s，推入后停稳 -->
   <arg name="flow3_stall_window" default="1.0"/>         <!-- s，推入卡住检测窗口 -->
   <arg name="flow3_stall_min_progress" default="0.01"/>  <!-- m，窗口内最小推进 -->
@@ -191,6 +194,7 @@
   <arg name="near_zone_suppress_margin" default="0.8"/>  <!-- m，近本区时抑制近端 -->
 
   <node pkg="rescue_control" type="decision_node" name="decision_node" output="screen">
+    <rosparam command="load" file="$(arg dataset_capture_config)" ns="dataset_capture"/>
     <param name="tree_file" value="$(arg tree_file)"/>
     <param name="tick_rate" value="$(arg tick_rate)"/>
     <param name="zero_on_abort" value="$(arg zero_on_abort)"/>
@@ -239,6 +243,7 @@
     <param name="slam_down_settle" value="$(arg slam_down_settle)"/>
     <param name="slam_cycles" value="$(arg slam_cycles)"/>
     <param name="servo_id" value="$(arg servo_id)"/>
+    <param name="init_angle_deg" value="$(arg init_angle_deg)"/>
     <param name="lift_angle_deg" value="$(arg lift_angle_deg)"/>
     <param name="lift_settle" value="$(arg lift_settle)"/>
     <param name="blocks_topic" value="$(arg blocks_topic)"/>
@@ -338,6 +343,7 @@
     <param name="flow3_align_timeout" value="$(arg flow3_align_timeout)"/>
     <param name="flow3_align_dwell" value="$(arg flow3_align_dwell)"/>
     <param name="flow3_pose_settle" value="$(arg flow3_pose_settle)"/>
+    <param name="flow3_transport_angle_deg" value="$(arg flow3_transport_angle_deg)"/>
     <param name="flow3_lift_settle" value="$(arg flow3_lift_settle)"/>
     <param name="flow3_push_angle_deg" value="$(arg flow3_push_angle_deg)"/>
     <param name="flow3_push_speed" value="$(arg flow3_push_speed)"/>

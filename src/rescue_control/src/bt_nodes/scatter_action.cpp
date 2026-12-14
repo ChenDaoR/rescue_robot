@@ -1,3 +1,4 @@
+#include <rescue_control/servo_limits.h>
 #include <rescue_control/bt_nodes/scatter_action.h>
 
 #include <geometry_msgs/Twist.h>
@@ -56,7 +57,7 @@ BT::PortsList ScatterAction::providedPorts()
                                  "forward push distance, m"),
            BT::InputPort<double>("push_settle", 0.2,
                                  "settle after push, s"),
-           BT::InputPort<double>("mid_angle_deg", 155.0,
+           BT::InputPort<double>("mid_angle_deg", 145.0,
                                  "intermediate frame angle, deg"),
            BT::InputPort<double>("mid_settle", 0.5,
                                  "settle after lowering the frame, s"),
@@ -68,7 +69,7 @@ BT::PortsList ScatterAction::providedPorts()
                               "spin direction: +1 CCW, -1 CW"),
            BT::InputPort<double>("turn_timeout", 8.0,
                                  "spin timeout, s"),
-           BT::InputPort<double>("rest_angle_deg", 135.0,
+           BT::InputPort<double>("rest_angle_deg", 110.0,
                                  "frame angle after scatter, deg"),
            BT::InputPort<double>("rest_settle", 0.5,
                                  "settle after lifting the frame back, s"),
@@ -122,11 +123,13 @@ BT::NodeStatus ScatterAction::onStart()
     return BT::NodeStatus::FAILURE;
   }
 
-  if (servo_id_ != 1 && servo_id_ != 2)
+  if (!servoAngleAllowed(servo_id_, mid_angle_deg_) ||
+      !servoAngleAllowed(servo_id_, rest_angle_deg_))
   {
-    ROS_WARN("[ScatterAction:%s] invalid servo_id %d, using 2",
-             name().c_str(), servo_id_);
-    servo_id_ = 2;
+    ROS_ERROR("[%s] invalid servo id or angle for servo %d", name().c_str(), servo_id_);
+    publishZero();
+    phase_ = Phase::kDone;
+    return BT::NodeStatus::FAILURE;
   }
   if (turn_dir_ != 1 && turn_dir_ != -1)
   {

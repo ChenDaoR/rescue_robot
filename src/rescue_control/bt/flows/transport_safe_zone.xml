@@ -2,8 +2,8 @@
 <!--
   流程三：把流程二框住的物块运到本方安全区并推入。
 
-  160° 先推离块堆 → 155° 带块运输 → 对位到安全区入口正前方 →
-  100° 前推 → 后退交接，回到流程二继续搜索。
+  145° 先推离块堆 → 145° 带块运输 → 对位到安全区入口正前方 →
+  135° 前推 → 后退交接，回到流程二继续搜索。
 -->
 <root BTCPP_format="4">
   <BehaviorTree ID="TransportSafeZone">
@@ -30,6 +30,7 @@
                            align_timeout="{flow3_align_timeout}"
                            align_dwell="{flow3_align_dwell}"
                            pose_settle="{flow3_pose_settle}"
+                           transport_angle_deg="{flow3_transport_angle_deg}"
                            lift_settle="{flow3_lift_settle}"
                            push_angle_deg="{flow3_push_angle_deg}"
                            push_speed="{flow3_push_speed}"

@@ -1,0 +1,17 @@
+# 订阅的原始图像话题（sensor_msgs/Image）。
+image_topic: /camera1/image_raw
+
+# true 启用低频连拍；false 时仅通过 capture_once 服务手动采图。
+continuous_enabled: false
+
+# 图片保存到运行节点的本机。支持绝对路径和 ~/，每次启动创建独立批次目录。
+output_dir: '~/misc/yolo_dataset'
+
+# 连拍频率（Hz）和允许的最大帧龄（距节点收到图像的秒数），必须大于零。
+capture_hz: 1.0
+max_frame_age_sec: 1.0
+
+# jpg 或 png。JPEG 质量为 0–100，PNG 压缩级别为 0–9。
+image_format: jpg
+jpeg_quality: 95
+png_compression: 3

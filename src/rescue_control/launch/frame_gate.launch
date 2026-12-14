@@ -1,8 +1,8 @@
 <launch>
-  <!-- 近端框口判定：135° 时套取框在 camera1 图像中的开口多边形。
+  <!-- 近端框口判定：110° 时套取框在 camera1 图像中的开口多边形。
        用完整 bbox（考虑物块体积）判断框内目标数量，输出 FrameGateFeedback。
 
-       标定：空框、舵机 135°，看 /camera1/debug_image，读框口四角的像素坐标，
+       标定：空框、舵机 110°，看 /camera1/debug_image，读框口四角的像素坐标，
        分别除以 image_width / image_height 得到归一化坐标，填入 frame_u1..frame_v4，
        再把 frame_calibrated 置 true。 -->
   <arg name="detections_topic" default="/camera1/detections"/>
@@ -34,10 +34,10 @@
   <arg name="safe_margin" default="0.0"/>
   <arg name="risk_extra" default="0.005"/>
 
-  <!-- 只在 135° 常态下判定；打散 155° 时 gate 发布 valid=false。 -->
+  <!-- 只在 110° 常态下判定；打散 145° 时 gate 发布 valid=false。 -->
   <arg name="servo_cmd_topic" default="/decision/cmd_servo"/>
   <arg name="servo_id" default="2"/>
-  <arg name="valid_angle_deg" default="135.0"/>
+  <arg name="valid_angle_deg" default="110.0"/>
   <arg name="angle_tol_deg" default="4.0"/>
   <arg name="servo_valid_delay" default="0.2"/>
 

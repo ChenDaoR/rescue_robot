@@ -1,0 +1,10 @@
+# 比赛行为树采图参数，修改后重启 decision_node 生效。
+enabled: false
+image_topic: /camera1/image_raw
+output_dir: '~/.ros/yolo_dataset'
+# 默认每 5 秒保存一帧。
+capture_hz: 0.2
+max_frame_age_sec: 1.0
+image_format: jpg
+jpeg_quality: 95
+png_compression: 3

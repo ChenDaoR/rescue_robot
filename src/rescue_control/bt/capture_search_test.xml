@@ -17,7 +17,7 @@
                                wait_timeout="{fine_wait_timeout}"
                                odom_timeout="{odom_timeout}"
                                servo_id="{servo_id}"
-                               hold_angle_deg="135.0"
+                               hold_angle_deg="{scatter_rest_angle_deg}"
                                hold_settle="{capture_hold_settle}"
                                micro_speed="{capture_micro_speed}"
                                micro_step_distance="{capture_micro_step_distance}"
