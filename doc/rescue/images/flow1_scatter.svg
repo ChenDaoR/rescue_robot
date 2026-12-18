@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540" role="img"><title>流程一 / 姿态与动作顺序</title><defs><marker id="a" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#526781"/></marker></defs><rect width="100%" height="100%" fill="#f6f9fc"/><g text-anchor="middle" fill="#17324c" font-family="Noto Sans CJK SC,Microsoft YaHei,sans-serif"><text x="480" y="38" font-size="25">流程一 / 姿态与动作顺序</text>
+<rect x="45" y="65" width="870" height="80" rx="12" fill="#e9f2ff" stroke="#4476ad"/><text x="480" y="96" font-size="21">预降框 145°，等待 0.2 s</text><text x="480" y="125" font-size="17">里程计就绪后记录本段起点</text>
+<path d="M480 145V172" stroke="#526781" stroke-width="2" marker-end="url(#a)"/>
+<rect x="45" y="175" width="870" height="80" rx="12" fill="#e9f2ff" stroke="#4476ad"/><text x="480" y="206" font-size="21">质心视觉伺服前进，里程计到距停车</text><text x="480" y="235" font-size="17">联跑默认 1.30 m，独跑默认 2.00 m</text>
+<path d="M480 255V282" stroke="#526781" stroke-width="2" marker-end="url(#a)"/>
+<rect x="45" y="285" width="870" height="80" rx="12" fill="#e9f2ff" stroke="#4476ad"/><text x="480" y="316" font-size="21">原地顺时针自转 360°</text><text x="480" y="345" font-size="17">平移速度为零，累计 yaw 判断，默认 8 s 超时</text>
+<path d="M480 365V392" stroke="#526781" stroke-width="2" marker-end="url(#a)"/>
+<rect x="45" y="395" width="870" height="80" rx="12" fill="#e9f2ff" stroke="#4476ad"/><text x="480" y="426" font-size="21">停车 → 恢复 110° → 等待 0.2 s</text><text x="480" y="455" font-size="17">独立树完成；正式树进入首轮物资任务</text>
+</g></svg>

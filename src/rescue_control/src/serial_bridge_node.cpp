@@ -6,6 +6,7 @@
 //
 // 坐标约定：+x 向前、+y 向左，与 /block_perception/odom_aligned 一致；下位机已同步，
 // 节点不做轴交换，只换算单位（Twist 用 m/s、rad/s，协议要 cm/s、mrad/s）。
+#include <rescue_control/servo_limits.h>
 #include <fcntl.h>
 #include <poll.h>
 #include <termios.h>
@@ -391,6 +392,11 @@ class SerialBridge {
   }
 
   void onServo(const rescue_control::ServoCommand::ConstPtr& msg) {
+    if (!std::isfinite(msg->angle_deg) ||
+        (msg->id == 2 && !rescue_control::servoAngleAllowed(msg->id, msg->angle_deg))) {
+      ROS_ERROR("CMD_SERVO rejected: id=%u angle=%.2f", msg->id, msg->angle_deg);
+      return;
+    }
     const double deg =
         std::max(kMinServoDeg, std::min(kMaxServoDeg, static_cast<double>(msg->angle_deg)));
     std::vector<uint8_t> p;

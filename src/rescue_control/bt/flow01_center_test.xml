@@ -1,0 +1,43 @@
+<?xml version="1.0"?>
+<!-- 复用流程零的抬框、越障和末端对准。流程一按里程计到场地中心停车。 -->
+<root BTCPP_format="4" main_tree_to_execute="Flow01CenterTest">
+  <BehaviorTree ID="Flow01CenterTest">
+    <RunOnce>
+      <ReactiveSequence>
+        <VehicleOnline/>
+        <HostControlActive/>
+        <NotEmergedStop/>
+        <FieldStatusKnown/>
+        <Sequence>
+          <LogMessage name="flow0_start" message="[flow0] cross obstacle departure"/>
+          <ServoSet name="init_frame" id="{servo_id}"
+                    angle_deg="{init_angle_deg}" settle="{lift_settle}"/>
+          <DriveStraightYawHold name="departure"
+                                speed="{departure_speed}"
+                                distance="{departure_distance}"
+                                odom_timeout="{odom_timeout}"
+                                timeout="{departure_timeout}"
+                                yaw_kp="{departure_yaw_kp}"
+                                yaw_kd="{departure_yaw_kd}"
+                                yaw_rate_alpha="{departure_yaw_rate_alpha}"
+                                max_wz="{departure_max_wz}"
+                                deadband_deg="{departure_deadband_deg}"
+                                stop_threshold_deg="{departure_stop_threshold_deg}"
+                                rotate_max_wz="{departure_rotate_max_wz}"
+                                stop_settle="{departure_stop_settle}"
+                                exit_tol_deg="{departure_exit_tol_deg}"
+                                align_timeout="{departure_align_timeout}"/>
+          <LogMessage name="flow0_done" message="[flow0] departure finished"/>
+          <LogMessage name="flow1_start" message="[flow1] proceed to field center"/>
+          <DriveToFieldCenter name="center"
+                              max_speed="{center_test_speed}"
+                              pos_tol="{center_test_pos_tol}"
+                              timeout="{center_test_timeout}"
+                              odom_timeout="{odom_timeout}"
+                              map_rotation_deg="{flow3_map_rotation_deg}"/>
+          <LogMessage name="flow01_done" message="[flow01] center parking complete"/>
+        </Sequence>
+      </ReactiveSequence>
+    </RunOnce>
+  </BehaviorTree>
+</root>

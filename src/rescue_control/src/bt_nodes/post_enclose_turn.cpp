@@ -48,9 +48,9 @@ BT::PortsList PostEncloseTurn::providedPorts()
   return { BT::InputPort<bool>("enable", true,
                                "enable the post-enclose nudge"),
            BT::InputPort<double>("detect_timeout", 0.3,
-                                 "max accepted camera2 detection age, s"),
+                                 "max accepted camera detection age, s"),
            BT::InputPort<double>("wait_timeout", 1.0,
-                                 "max wait for fresh camera2 detections, s"),
+                                 "max wait for fresh camera detections, s"),
            BT::InputPort<double>("window", 0.5,
                                  "observation window after enclosing, s"),
            BT::InputPort<int>("min_hits", 2,
@@ -63,6 +63,8 @@ BT::PortsList PostEncloseTurn::providedPorts()
                                  "image column of the enclosed block, 0..1"),
            BT::InputPort<double>("center_v", 0.77,
                                  "image row of the enclosed block, 0..1"),
+           BT::InputPort<double>("min_v", 0.52,
+                                 "minimum normalized image row for near blocks"),
            BT::InputPort<double>("direction_deadband", 0.02,
                                  "ignore other-block centroids this close to "
                                  "the image column center, normalized"),
@@ -99,6 +101,7 @@ BT::NodeStatus PostEncloseTurn::onStart()
       !need("class_mask", class_mask_) ||
       !need("center_u", center_u_) ||
       !need("center_v", center_v_) ||
+      !need("min_v", min_v_) ||
       !need("direction_deadband", direction_deadband_) ||
       !need("turn_deg", turn_deg_) ||
       !need("turn_wz", turn_wz_) ||
@@ -114,7 +117,7 @@ BT::NodeStatus PostEncloseTurn::onStart()
   const bool valid = std::isfinite(detect_timeout_) &&
                      std::isfinite(wait_timeout_) && std::isfinite(window_) &&
                      std::isfinite(min_score_) && std::isfinite(center_u_) &&
-                     std::isfinite(center_v_) &&
+                     std::isfinite(center_v_) && std::isfinite(min_v_) &&
                      std::isfinite(direction_deadband_) &&
                      std::isfinite(turn_deg_) && std::isfinite(turn_wz_) &&
                      std::isfinite(settle_) && std::isfinite(timeout_) &&
@@ -123,6 +126,7 @@ BT::NodeStatus PostEncloseTurn::onStart()
                      min_score_ >= 0.0 && min_score_ <= 1.0 &&
                      center_u_ >= 0.0 && center_u_ <= 1.0 &&
                      center_v_ >= 0.0 && center_v_ <= 1.0 &&
+                     min_v_ >= 0.0 && min_v_ <= 1.0 &&
                      direction_deadband_ >= 0.0 && turn_deg_ > 0.0 &&
                      turn_wz_ > 0.0 && settle_ >= 0.0 && timeout_ > 0.0 &&
                      odom_timeout_ > 0.0;
@@ -190,13 +194,13 @@ BT::NodeStatus PostEncloseTurn::onRunning()
         last_seq_ = world_->nearBlocksSeq();
         observe_start_ = now;
         phase_ = Phase::kObserve;
-        ROS_INFO("[PostEncloseTurn:%s] camera2 detections ready; observe "
+        ROS_INFO("[PostEncloseTurn:%s] camera detections ready; observe "
                  "%.2f s for other blocks", name().c_str(), window_);
         return BT::NodeStatus::RUNNING;
       }
       if (secondsSince(wait_start_) >= wait_timeout_)
       {
-        return skip("no fresh camera2 detections");
+        return skip("no fresh camera detections");
       }
       return BT::NodeStatus::RUNNING;
     }
@@ -235,7 +239,7 @@ BT::NodeStatus PostEncloseTurn::onRunning()
                                     static_cast<double>(det.x2)) / width;
             const double v = 0.5 * (static_cast<double>(det.y1) +
                                     static_cast<double>(det.y2)) / height;
-            if (u < 0.0 || u > 1.0 || v < 0.0 || v > 1.0)
+            if (u < 0.0 || u > 1.0 || v < min_v_ || v > 1.0)
             {
               continue;
             }

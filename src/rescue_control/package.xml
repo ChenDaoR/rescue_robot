@@ -19,6 +19,8 @@
   <depend>image_transport</depend>
   <depend>camera_info_manager</depend>
   <depend>usb_cam</depend>
+  <depend>boost</depend>
+  <depend>libopencv-dev</depend>
 
   <build_depend>message_generation</build_depend>
   <exec_depend>message_runtime</exec_depend>

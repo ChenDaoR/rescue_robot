@@ -1,0 +1,11 @@
+<?xml version="1.0"?>
+<!-- 独立采图验证入口，仅执行 Idle，不下发运动或机构指令。 -->
+<root BTCPP_format="4" main_tree_to_execute="DatasetCaptureTest">
+  <BehaviorTree ID="DatasetCaptureTest">
+    <DatasetCapture enabled="{dataset_capture_enabled}">
+      <KeepRunningUntilFailure>
+        <Idle/>
+      </KeepRunningUntilFailure>
+    </DatasetCapture>
+  </BehaviorTree>
+</root>

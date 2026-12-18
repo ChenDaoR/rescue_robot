@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""近距校准节点：camera2 原始 YOLO 框 -> FineAlignFeedback。
+"""近距校准节点：从共用相机的近端图像区域生成 FineAlignFeedback。
 
-近端相机（camera2，俯视）没有做坐标转换，这里也不依赖它的外参：
+这一分支不依赖相机外参：
 在归一化图像坐标里定义“框内目标区域”，把选中目标框的锚点往区域
 中心调，误差经可配置的 2x2 增益矩阵映射成车体速度建议。
 
@@ -15,6 +15,7 @@ import threading
 import time
 
 import rospy
+from std_msgs.msg import Int32
 
 from rescue_control.msg import Detection2DArray, FineAlignFeedback
 
@@ -30,13 +31,15 @@ def class_allowed(mask, class_id):
 class NearAlignNode(object):
     def __init__(self):
         self.detections_topic = rospy.get_param(
-            '~detections_topic', '/camera2/detections')
+            '~detections_topic', '/camera1/detections')
         self.feedback_topic = rospy.get_param(
             '~feedback_topic', '/decision/fine_align_feedback')
 
         self.target_class_mask = int(rospy.get_param('~target_class_mask', 1))
         self.forbid_class_mask = int(rospy.get_param('~forbid_class_mask', 2))
         self.min_score = float(rospy.get_param('~min_score', 0.4))
+        self.full_frame_search = bool(rospy.get_param('~full_frame_search', True))
+        self.near_min_v = float(rospy.get_param('~near_min_v', 0.52))
 
         self.u_center = float(rospy.get_param('~u_center', 0.5))
         self.v_center = float(rospy.get_param('~v_center', 0.55))
@@ -63,6 +66,22 @@ class NearAlignNode(object):
         self.lost_timeout = float(rospy.get_param('~lost_timeout', 0.7))
         self.publish_rate = float(rospy.get_param('~publish_rate', 20.0))
 
+        # 目标选择分数：类别分 × 距离权重（越近权重越高；1.5 m 处权重为 1）。
+        self.range_weight_threshold_m = float(
+            rospy.get_param('~range_weight_threshold_m', 1.5))
+        self.min_distance_for_weight_m = float(
+            rospy.get_param('~min_distance_for_weight_m', 0.25))
+        self.score_casualty = float(rospy.get_param('~score_casualty', 15.0))
+        self.score_material = float(rospy.get_param('~score_material', 5.0))
+        self.score_core = float(rospy.get_param('~score_core', 1.0))
+        # 与 block_localizer/perception.yaml 的相机模型一致，用于由像素估计距离。
+        self.cam_hfov_deg = float(rospy.get_param('~cam_hfov_deg', 86.25))
+        self.cam_fy_px = float(rospy.get_param('~cam_fy_px', 634.0))
+        self.cam_cx_px = float(rospy.get_param('~cam_cx_px', 675.0))
+        self.cam_cy_px = float(rospy.get_param('~cam_cy_px', 360.0))
+        self.cam_pitch_deg = float(rospy.get_param('~cam_pitch_deg', 32.04))
+        self.cam_height_m = float(rospy.get_param('~cam_height_m', 0.15))
+
         self._validate_params()
 
         self.lock = threading.Lock()
@@ -76,10 +95,14 @@ class NearAlignNode(object):
         self.last_log_time = 0.0
         self.last_state = None
 
+        self.search_mask_topic = rospy.get_param(
+            '~search_mask_topic', '/decision/search_target_mask')
         self.pub = rospy.Publisher(self.feedback_topic, FineAlignFeedback,
                                    queue_size=5)
         self.sub = rospy.Subscriber(self.detections_topic, Detection2DArray,
                                     self._on_detections, queue_size=5)
+        self.mask_sub = rospy.Subscriber(
+            self.search_mask_topic, Int32, self._on_search_mask, queue_size=1)
         rospy.on_shutdown(self._on_shutdown)
 
         rospy.loginfo(
@@ -97,6 +120,7 @@ class NearAlignNode(object):
         if self.forbid_class_mask < 0:
             self.forbid_class_mask = 0
         self.min_score = max(0.0, min(1.0, self.min_score))
+        self.near_min_v = max(0.0, min(1.0, self.near_min_v))
         self.u_tol = max(0.005, self.u_tol)
         self.v_tol = max(0.005, self.v_tol)
         self.trigger_u_tol = max(0.005, self.trigger_u_tol)
@@ -107,9 +131,38 @@ class NearAlignNode(object):
         self.assoc_gate = max(0.01, self.assoc_gate)
         self.lost_timeout = max(0.05, self.lost_timeout)
         self.publish_rate = max(1.0, self.publish_rate)
+        if not math.isfinite(self.range_weight_threshold_m) or \
+                self.range_weight_threshold_m <= 0.0:
+            self.range_weight_threshold_m = 1.5
+        if not math.isfinite(self.min_distance_for_weight_m) or \
+                self.min_distance_for_weight_m <= 0.0:
+            self.min_distance_for_weight_m = 0.25
+        if not math.isfinite(self.score_casualty) or self.score_casualty <= 0.0:
+            self.score_casualty = 15.0
+        if not math.isfinite(self.score_material) or self.score_material <= 0.0:
+            self.score_material = 5.0
+        if not math.isfinite(self.score_core) or self.score_core <= 0.0:
+            self.score_core = 1.0
+        if not math.isfinite(self.cam_hfov_deg) or self.cam_hfov_deg <= 1.0 or \
+                self.cam_hfov_deg >= 179.0:
+            self.cam_hfov_deg = 86.25
+        if not math.isfinite(self.cam_height_m) or self.cam_height_m <= 0.0:
+            self.cam_height_m = 0.15
         self.vx_max = max(0.0, self.vx_max)
         self.vy_max = max(0.0, self.vy_max)
         self.wz_max = max(0.0, self.wz_max)
+
+    def _on_search_mask(self, msg):
+        mask = int(msg.data)
+        if mask <= 0 or mask == self.target_class_mask:
+            return
+        self.target_class_mask = mask
+        # 类别切换后清掉旧跟踪，避免沿用已禁用的类别。
+        self.tracked = None
+        self.track_miss_since = None
+        self.geom_since = None
+        self.zone_since = None
+        rospy.loginfo("[near_align] target_class_mask -> 0x%02x", mask)
 
     def _on_detections(self, msg):
         with self.lock:
@@ -127,7 +180,7 @@ class NearAlignNode(object):
         for det in msg.detections:
             class_id = int(det.class_id)
             score = float(det.score)
-            if score < self.min_score:
+            if not math.isfinite(score) or score < self.min_score:
                 continue
             if not class_allowed(self.target_class_mask, class_id) and \
                     not class_allowed(self.forbid_class_mask, class_id):
@@ -140,10 +193,19 @@ class NearAlignNode(object):
                 0.5 * (float(det.y1) + float(det.y2))
             u = u_px / width
             v = v_px / height
-            if not (0.0 <= u <= 1.0 and 0.0 <= v <= 1.0):
+            min_v = 0.0 if self.full_frame_search else self.near_min_v
+            if not (0.0 <= u <= 1.0 and min_v <= v <= 1.0):
                 continue
 
-            item = {'u': u, 'v': v, 'score': score, 'class': class_id}
+            range_m = self._estimate_range_px(u_px, v_px, width, height)
+            item = {
+                'u': u,
+                'v': v,
+                'score': score,
+                'class': class_id,
+                'range_m': range_m,
+                'weight': self._target_weight(class_id, range_m),
+            }
             if class_allowed(self.forbid_class_mask, class_id):
                 forbidden.append(item)
             if class_allowed(self.target_class_mask, class_id):
@@ -154,9 +216,96 @@ class NearAlignNode(object):
         return abs(item['u'] - self.u_center) <= self.u_tol and \
             abs(item['v'] - self.v_center) <= self.v_tol
 
+    @staticmethod
+    def _class_priority(class_id):
+        # 伤员(class3) > 普通物资(class0) > 黑色核心(class2) > 其他
+        if class_id == 3:
+            return 0
+        if class_id == 0:
+            return 1
+        if class_id == 2:
+            return 2
+        return 3
+
+    def _class_weight(self, class_id):
+        if class_id == 3:
+            return self.score_casualty
+        if class_id == 0:
+            return self.score_material
+        if class_id == 2:
+            return self.score_core
+        return 0.5
+
+    def _estimate_range_px(self, u_px, v_px, width, height):
+        """与 block_perception 的 ground_ray 一致，由框中心像素估计水平距离。"""
+        if self.cam_height_m <= 0.0:
+            return float('inf')
+        fx = (0.5 * width) / math.tan(0.5 * math.radians(self.cam_hfov_deg))
+        if not math.isfinite(fx) or fx <= 0.0:
+            fx = self.cam_fy_px if self.cam_fy_px > 0.0 else 1.0
+        cx = self.cam_cx_px * (width / 1280.0)             if self.cam_cx_px > 0.0 else 0.5 * width
+        fy = self.cam_fy_px if self.cam_fy_px > 0.0 else fx
+        cy = self.cam_cy_px if self.cam_cy_px > 0.0 else 0.5 * height
+        if fy <= 0.0:
+            return float('inf')
+        a = (u_px - cx) / fx
+        b = (v_px - cy) / fy
+        pitch = math.radians(self.cam_pitch_deg)
+        sp, cp = math.sin(pitch), math.cos(pitch)
+        # camera_ray_to_body(pitch, yaw=0, a, b): rx=cp-b*sp, ry=-a, rz=-b*cp-sp
+        rz = -b * cp - sp
+        if rz >= 0.0:
+            return float('inf')
+        t = self.cam_height_m / (-rz)
+        rx = cp - b * sp
+        ry = -a
+        return t * math.hypot(rx, ry)
+
+    def _target_weight(self, class_id, range_m):
+        score = self._class_weight(class_id)
+        if not math.isfinite(range_m):
+            return 0.0
+        eff_range = max(range_m, self.min_distance_for_weight_m)
+        distance_weight = self.range_weight_threshold_m / eff_range
+        return score * distance_weight
+
     def _current_target(self, targets, now):
-        """按上一帧锚点做关联；没有跟踪时选离区域中心最近的候选。"""
+        """按类别与距离权重选目标；同级按上一帧锚点关联或离区域中心最近。"""
+        all_targets = targets
         if self.tracked is not None:
+            tracked_weight = self.tracked.get(
+                'weight',
+                self._target_weight(self.tracked['class'],
+                                    self.tracked.get('range_m', float('inf'))))
+            higher = [c for c in all_targets
+                      if c['class'] != self.tracked['class'] and
+                      c.get('weight', 0.0) > tracked_weight + 0.25]
+            if higher:
+                best = min(
+                    higher,
+                    key=lambda c: (-c.get('weight', 0.0),
+                                   math.hypot(c['u'] - self.u_center,
+                                              c['v'] - self.v_center)))
+                self.tracked = best
+                self.track_miss_since = None
+                rospy.loginfo(
+                    "[near_align] priority switch -> class=%d anchor=(%.3f, "
+                    "%.3f) score=%.2f range=%.2fm weight=%.2f",
+                    best['class'], best['u'], best['v'], best['score'],
+                    best.get('range_m', float('inf')),
+                    best.get('weight', 0.0))
+                return best, None
+
+            targets = [c for c in all_targets
+                       if c['class'] == self.tracked['class']]
+            if not targets:
+                if self.track_miss_since is None:
+                    self.track_miss_since = now
+                if now - self.track_miss_since <= self.lost_timeout:
+                    return None, 'track_lost'
+                self.tracked = None
+                self.track_miss_since = None
+                return None, 'track_lost'
             best = min(targets,
                        key=lambda c: math.hypot(c['u'] - self.tracked['u'],
                                                 c['v'] - self.tracked['v']))
@@ -174,17 +323,21 @@ class NearAlignNode(object):
             self.tracked = None
             self.track_miss_since = None
 
-        best = min(targets,
-                   key=lambda c: math.hypot(c['u'] - self.u_center,
-                                            c['v'] - self.v_center))
+        best = min(all_targets,
+                   key=lambda c: (-c.get('weight', 0.0),
+                                  math.hypot(c['u'] - self.u_center,
+                                             c['v'] - self.v_center)))
         self.tracked = best
         rospy.loginfo(
             "[near_align] track start: class=%d anchor=(%.3f, %.3f) "
-            "score=%.2f", best['class'], best['u'], best['v'], best['score'])
+            "score=%.2f priority=%d range=%.2fm weight=%.2f",
+            best['class'], best['u'], best['v'], best['score'],
+            self._class_priority(best['class']),
+            best.get('range_m', float('inf')), best.get('weight', 0.0))
         return best, None
 
     def _publish(self, valid, ready, centered, target_in_frame, vx, vy, wz,
-                 err_u, err_v, confidence, state, frame_id):
+                 err_u, err_v, confidence, state, frame_id, target_class=-1):
         msg = FineAlignFeedback()
         msg.header.stamp = rospy.Time.now()
         msg.header.frame_id = frame_id
@@ -198,6 +351,7 @@ class NearAlignNode(object):
         msg.err_u = err_u
         msg.err_v = err_v
         msg.confidence = confidence
+        msg.target_class_id = target_class
         msg.state = state
         self.pub.publish(msg)
 
@@ -236,7 +390,12 @@ class NearAlignNode(object):
 
             targets, forbidden = self._candidates(msg)
             if not targets:
-                self._reset_tracking()
+                # 短暂空帧停车但保留身份；超时后解除关联重新搜索。
+                if self.track_miss_since is None:
+                    self.track_miss_since = now
+                if now - self.track_miss_since > self.lost_timeout:
+                    self._reset_tracking()
+                self.geom_since = self.zone_since = None
                 self._publish(False, False, False, False, 0.0, 0.0, 0.0, 0.0,
                               0.0, 0.0, 'no_target', msg.header.frame_id)
                 self._log(now, 'no_target', 'no target-class detections')
@@ -245,6 +404,7 @@ class NearAlignNode(object):
 
             target, override = self._current_target(targets, now)
             if target is None:
+                self.geom_since = self.zone_since = None
                 self._publish(False, False, False, False, 0.0, 0.0, 0.0, 0.0,
                               0.0, 0.0, override or 'no_target',
                               msg.header.frame_id)
@@ -303,7 +463,8 @@ class NearAlignNode(object):
                                abs(e_v) <= self.trigger_v_tol and
                                not forbidden_in_zone)
             self._publish(True, ready, centered, target_in_frame, vx, vy, wz,
-                          e_u, e_v, target['score'], state, msg.header.frame_id)
+                          e_u, e_v, target['score'], state, msg.header.frame_id,
+                          target['class'])
             self._log(
                 now, state,
                 'anchor=(%.3f, %.3f) err=(%+.3f, %+.3f) count=%d '

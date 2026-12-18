@@ -10,7 +10,7 @@
 ```
   Livox Mid-360S ──► livox_ros_driver2 ──► FAST-LIO ──► /Odometry ──┐
                                                                     │
-  USB 广角相机 ──► dual_usb_cam ──► /cameraN/image_raw ──► YOLO11 ──┼──► /camera1/detections
+  实机单摄 ──────► dual_usb_cam ──► /camera1/image_raw ──► YOLO11 ──┼──► /camera1/detections
                                                                     │
                                               block_perception ◄────┘
                                                      │
@@ -45,7 +45,7 @@
 | 项 | 值 |
 |---|---|
 | 类型 | `block_localizer/BlockDetectionArray` |
-| 频率 | 与检测相同（约 38 Hz） |
+| 频率 | 随输入检测发布，具体以当前板卡实测为准 |
 | `header.frame_id` | `camera_aligned`（虚拟帧，不是 TF 实体） |
 
 每条 `BlockDetection`：
@@ -68,7 +68,7 @@
 | 项 | 值 |
 |---|---|
 | 类型 | `block_localizer/BlockGlobalArray` |
-| 频率 | 约 38 Hz |
+| 频率 | 随输入检测发布，具体以当前板卡实测为准 |
 | `header.frame_id` | 里程计的 `frame_id`（`camera_init`） |
 
 每条 `BlockGlobal`：`class_id` / `class_name` / `confidence` / `x` / `y` / `range_m`。
@@ -112,14 +112,15 @@ roslaunch block_localizer perception.launch
 
 唯一需要关心的文件：**`config/perception.yaml`**。
 
-当前标定值（已在实机验证）：
+以下是当前单摄配置的板端读数，具体值以板卡 `config/perception.yaml` 为准。
 
 | 参数 | 值 | 说明 |
 |---|---|---|
 | `hfov_deg` | 86.25 | 去畸变后等效水平视场角（→ fx = 683.3） |
 | `fy_px` | 634.0 | 9 点拟合 |
+| `cx_px` | 675.0 | 网格标定拟合的主点列 |
 | `cy_px` | 360.0 | |
-| `camera_pitch_deg` | 10.53 | 光轴向下俯仰 |
+| `camera_pitch_deg` | 32.04 | 光轴向下俯仰，12 月 13 日网格标定记录 |
 | `camera_height_m` | 0.15 | 镜头离地 |
 | `camera_offset_x_m` / `_y_m` | 0.0125 / 0.0225 | 相对 `body` 系 |
 | `camera_yaw_deg` | 45.5 | 光轴相对车体前向，左正 |
@@ -132,6 +133,8 @@ roslaunch block_localizer perception.launch
 ---
 
 ## 五、精度与已知局限
+
+下表和检测距离为历史测试记录。当前单摄链路已由项目负责人调试验证，本次未取得新的精度、距离或帧率测量值。
 
 | 项 | 实测 |
 |---|---|
@@ -149,8 +152,7 @@ roslaunch block_localizer perception.launch
 3. **检测可靠区间约 0.4~1.5 m**（40 mm 方块，1280×720）。2 m 处框仅约 18×18 px，
    需把 `conf_threshold` 降到 0.45~0.5 才能检出，低于 0.5 又容易误检。
 4. **只做粗估计**：不建模物块自身高度造成的投影偏移（框中心 vs 真实落点）。
-5. **camera2（近处俯视）未标定**，只画框不出坐标。`config/viz_cameras.yaml`
-   里 `calibrated: false`。
+5. 实机可视化配置只列出 `camera1`。远端定位和近距校准消费同一个 `/camera1/detections`。
 6. **板端时钟不准**（停在 2024-06），跨机对比时间戳时注意。
 
 ---

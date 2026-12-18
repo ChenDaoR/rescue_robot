@@ -10,7 +10,7 @@
 namespace rescue_control
 {
 
-// 倒车到能稳定看到目标块的观测位（舵机保持 135° 常态，不动）。
+// 倒车到能稳定看到目标块的观测位（舵机保持 110° 常态，不动）。
 // 采用“分段倒车 + 停车观察”：每段倒 segment_distance 后停稳 segment_settle 秒，
 // 再用 view_window 秒观察检测；连续 stable_time 可见，或窗口内命中
 // min_view_hits 次（且最近一次在 blocks_timeout 内）即认为找到观测位。

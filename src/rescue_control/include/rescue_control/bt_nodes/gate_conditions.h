@@ -27,11 +27,14 @@ public:
 protected:
   virtual bool matches(const FrameGateInfo& gate) const = 0;
   virtual const char* label() const = 0;
+  int maxTargets() const { return max_targets_; }
 
 private:
   const WorldModel* world_;
   double feedback_timeout_ = 0.4;
   double wait_timeout_ = 0.5;
+  int required_class_ = -1;
+  int max_targets_ = 1;
   std::chrono::steady_clock::time_point start_time_;
   std::chrono::steady_clock::time_point wait_start_;
   std::chrono::steady_clock::time_point last_log_;
@@ -53,7 +56,9 @@ public:
 protected:
   bool matches(const FrameGateInfo& gate) const override
   {
-    return gate.suitable;
+    const int in_frame = static_cast<int>(gate.inside_target_count) +
+                         static_cast<int>(gate.partial_target_count);
+    return gate.suitable && in_frame >= 1 && in_frame <= maxTargets();
   }
   const char* label() const override { return "GateSuitable"; }
 };

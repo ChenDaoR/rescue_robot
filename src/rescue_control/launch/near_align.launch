@@ -1,18 +1,21 @@
 <launch>
-  <!-- 近距校准节点：camera2（近处俯视）原始 YOLO 框 -> FineAlignFeedback。
+  <!-- 近距校准节点：同一摄像头的原始 YOLO 框 -> FineAlignFeedback。
        不依赖近端相机外参：在归一化图像坐标里把目标框锚点调到“框内区域”中心。
        替换本节点即可替换校准算法，decision_node 的 FineAlign 节点不用改。 -->
-  <arg name="detections_topic" default="/camera2/detections"/>
+  <arg name="detections_topic" default="/camera1/detections"/>
   <arg name="feedback_topic" default="/decision/fine_align_feedback"/>
+  <arg name="frame_gate_calibration_file" default=""/> <!-- 可选框口几何初标 -->
   <arg name="enable_frame_gate" default="true"/>  <!-- 同时拉起框口数量判定节点 -->
 
-  <arg name="target_class_mask" default="1"/>     <!-- bit class_id；1=material -->
+  <arg name="target_class_mask" default="13"/>    <!-- bit class_id；1=material(绿) + 4=core(黑) + 8=casualty(橙) = 13 -->
   <arg name="forbid_class_mask" default="2"/>     <!-- 默认禁止 danger 在框内 -->
   <arg name="min_score" default="0.4"/>
+  <arg name="full_frame_search" default="true"/> <!-- 单摄连续伺服：允许全图候选 -->
+  <arg name="near_min_v" default="0.52"/>          <!-- 近端区域上界（图像 v 向下） -->
   <arg name="u_center" default="0.5"/>            <!-- 框内目标区域中心，归一化 -->
-  <arg name="v_center" default="0.77"/>
+  <arg name="v_center" default="0.8"/>
   <arg name="u_tol" default="0.2"/>              <!-- 区域半宽/半高，归一化 -->
-  <arg name="v_tol" default="0.04"/>
+  <arg name="v_tol" default="0.02"/>
   <arg name="trigger_u_tol" default="0.5"/>     <!-- flow1 打散触发区，比 ready 区宽 -->
   <arg name="trigger_v_tol" default="0.25"/>
   <arg name="ready_dwell" default="0.3"/>         <!-- s，稳定在区域内的时间 -->
@@ -33,6 +36,18 @@
   <arg name="assoc_gate" default="0.25"/>         <!-- 归一化距离，跨帧关联 -->
   <arg name="lost_timeout" default="0.7"/>        <!-- s，目标丢失超时 -->
   <arg name="publish_rate" default="20.0"/>       <!-- Hz -->
+  <arg name="range_weight_threshold_m" default="1.5"/> <!-- m，距离权重参考：1.5m 处权重=1，越近越高 -->
+  <arg name="min_distance_for_weight_m" default="0.25"/> <!-- m，距离权重最小夹取距离 -->
+  <arg name="score_casualty" default="15.0"/>          <!-- 伤员类别分 -->
+  <arg name="score_material" default="5.0"/>           <!-- 普通物资类别分 -->
+  <arg name="score_core" default="1.0"/>               <!-- 黑色核心类别分（最低） -->
+  <!-- 与 block_localizer/config/perception.yaml 的相机模型保持一致 -->
+  <arg name="cam_hfov_deg" default="86.25"/>
+  <arg name="cam_fy_px" default="634.0"/>
+  <arg name="cam_cx_px" default="675.0"/>
+  <arg name="cam_cy_px" default="360.0"/>
+  <arg name="cam_pitch_deg" default="32.04"/>
+  <arg name="cam_height_m" default="0.15"/>
 
   <node pkg="rescue_control" type="near_align_node.py" name="near_align"
         output="screen">
@@ -41,6 +56,8 @@
     <param name="target_class_mask" value="$(arg target_class_mask)"/>
     <param name="forbid_class_mask" value="$(arg forbid_class_mask)"/>
     <param name="min_score" value="$(arg min_score)"/>
+    <param name="full_frame_search" value="$(arg full_frame_search)"/>
+    <param name="near_min_v" value="$(arg near_min_v)"/>
     <param name="u_center" value="$(arg u_center)"/>
     <param name="v_center" value="$(arg v_center)"/>
     <param name="u_tol" value="$(arg u_tol)"/>
@@ -62,9 +79,23 @@
     <param name="assoc_gate" value="$(arg assoc_gate)"/>
     <param name="lost_timeout" value="$(arg lost_timeout)"/>
     <param name="publish_rate" value="$(arg publish_rate)"/>
+    <param name="range_weight_threshold_m" value="$(arg range_weight_threshold_m)"/>
+    <param name="min_distance_for_weight_m" value="$(arg min_distance_for_weight_m)"/>
+    <param name="score_casualty" value="$(arg score_casualty)"/>
+    <param name="score_material" value="$(arg score_material)"/>
+    <param name="score_core" value="$(arg score_core)"/>
+    <param name="cam_hfov_deg" value="$(arg cam_hfov_deg)"/>
+    <param name="cam_fy_px" value="$(arg cam_fy_px)"/>
+    <param name="cam_cx_px" value="$(arg cam_cx_px)"/>
+    <param name="cam_cy_px" value="$(arg cam_cy_px)"/>
+    <param name="cam_pitch_deg" value="$(arg cam_pitch_deg)"/>
+    <param name="cam_height_m" value="$(arg cam_height_m)"/>
   </node>
 
   <group if="$(arg enable_frame_gate)">
-    <include file="$(find rescue_control)/launch/frame_gate.launch"/>
+    <include file="$(find rescue_control)/launch/frame_gate.launch">
+      <arg name="detections_topic" value="$(arg detections_topic)"/>
+      <arg name="calibration_file" value="$(arg frame_gate_calibration_file)"/>
+    </include>
   </group>
 </launch>

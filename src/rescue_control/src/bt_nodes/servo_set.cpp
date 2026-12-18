@@ -1,3 +1,4 @@
+#include <rescue_control/servo_limits.h>
 #include <rescue_control/bt_nodes/servo_set.h>
 
 #include <rescue_control/ServoCommand.h>
@@ -27,7 +28,7 @@ ServoSet::ServoSet(const std::string& name, const BT::NodeConfig& config,
 BT::PortsList ServoSet::providedPorts()
 {
   return { BT::InputPort<int>("id", 2, "servo id, 1 or 2"),
-           BT::InputPort<double>("angle_deg", 90.0, "target angle, degrees"),
+           BT::InputPort<double>("angle_deg", 110.0, "target angle, degrees"),
            BT::InputPort<double>("settle", 1.0,
                                  "wait after sending, seconds") };
 }
@@ -52,9 +53,9 @@ BT::NodeStatus ServoSet::onStart()
     ROS_ERROR("[ServoSet:%s] invalid servo id %d (1 or 2)", name().c_str(), id_);
     return BT::NodeStatus::FAILURE;
   }
-  if (angle_deg_ < 0.0 || angle_deg_ > 270.0)
+  if (!servoAngleAllowed(id_, angle_deg_))
   {
-    ROS_ERROR("[ServoSet:%s] angle %.1f deg out of protocol range [0, 270]",
+    ROS_ERROR("[ServoSet:%s] angle %.1f deg outside allowed range",
               name().c_str(), angle_deg_);
     return BT::NodeStatus::FAILURE;
   }

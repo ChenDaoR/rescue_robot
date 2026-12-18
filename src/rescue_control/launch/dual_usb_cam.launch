@@ -1,6 +1,6 @@
 <launch>
   <!--
-    双 USB 相机。每路独立线程、独立 usb_cam::UsbCam 实例与独立 image_transport 发布器。
+    USB 相机默认只启动 camera1，可用 camera2_enabled 开启第二路。
     话题：
       /$(arg camera1_name)/image_raw       sensor_msgs/Image
       /$(arg camera1_name)/camera_info     sensor_msgs/CameraInfo
@@ -27,6 +27,7 @@
   <arg name="camera1_exposure_auto" default="-1"/>     <!-- -1=不改驱动默认；取值以 v4l2-ctl 的 ctrls 菜单为准（UVC 常见 1=手动，3=自动） -->
 
   <!-- ============ camera 2 ============ -->
+  <arg name="camera2_enabled"      default="false"/>
   <arg name="camera2_name"         default="camera2"/>
   <arg name="camera2_device"       default="/dev/video2"/>
   <arg name="camera2_width"        default="1280"/>
@@ -59,6 +60,7 @@
     <param name="camera1/exposure_auto" value="$(arg camera1_exposure_auto)"/>
 
     <!-- camera 2 -->
+    <param name="camera2/enabled"      value="$(arg camera2_enabled)"/>
     <param name="camera2/name"         value="$(arg camera2_name)"/>
     <param name="camera2/device"       value="$(arg camera2_device)"/>
     <param name="camera2/width"        value="$(arg camera2_width)"/>

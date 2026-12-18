@@ -24,7 +24,7 @@ public:
 private:
   ros::Publisher* servo_pub_;
   int id_ = 2;
-  double angle_deg_ = 90.0;
+  double angle_deg_ = 110.0;
   double settle_ = 1.0;
   std::chrono::steady_clock::time_point start_time_;
   std::chrono::steady_clock::time_point deadline_;

@@ -1,0 +1,19 @@
+<?xml version="1.0"?>
+<!-- 仅测试套取框。复用决策节点使能守卫和正式参数，执行一轮后回到常态。 -->
+<root BTCPP_format="4" main_tree_to_execute="FrameServoTest">
+  <BehaviorTree ID="FrameServoTest">
+    <RunOnce>
+      <Sequence>
+        <ServoSet name="init_frame" id="{servo_id}" angle_deg="{init_angle_deg}" settle="{lift_settle}"/>
+        <ServoSet name="lift" id="{servo_id}" angle_deg="{lift_angle_deg}" settle="{lift_settle}"/>
+        <ServoSet name="scatter" id="{servo_id}" angle_deg="{scatter_mid_angle_deg}" settle="{scatter_mid_settle}"/>
+        <ServoSet name="search" id="{servo_id}" angle_deg="{scatter_rest_angle_deg}" settle="{capture_hold_settle}"/>
+        <ServoSet name="enclose" id="{servo_id}" angle_deg="{enclose_angle_deg}" settle="{enclose_settle}"/>
+        <ServoSet name="transport" id="{servo_id}" angle_deg="{flow3_transport_angle_deg}" settle="{flow3_lift_settle}"/>
+        <ServoSet name="release" id="{servo_id}" angle_deg="{flow3_push_angle_deg}" settle="{flow3_push_servo_settle}"/>
+        <ServoSet name="rest" id="{servo_id}" angle_deg="{scatter_rest_angle_deg}" settle="{scatter_rest_settle}"/>
+        <LogMessage name="frame_test_done" message="[frame_test] sequence complete"/>
+      </Sequence>
+    </RunOnce>
+  </BehaviorTree>
+</root>

@@ -58,7 +58,7 @@
 | `librknnrt.so` | ✅ 1.6.0 | 模型已验证可加载 |
 | `librga.so.2` + `/usr/include/rga` | ✅ | letterbox 硬件加速 |
 | `rknn_api.h` | ❌ 系统无 | 从仓库路径引用 |
-| catkin 工作空间 | ✅ `~/ROS/rescue_robot`（分支 `feng/deploy`） | `catkin build` 已通过；相机/部署细节见 `doc/rescue/deployment_guide.md` |
+| catkin 工作空间 | ✅ `~/ROS/rescue_robot`（分支 `feng/deploy`） | `catkin build` 已通过；相机/部署细节见 `doc/archive/rescue/deployment_guide.md` |
 
 > 上表 camera / usb_cam / 工作空间三行已按 2026-11-27 实测更新；其余行仍是交接时状态。
 

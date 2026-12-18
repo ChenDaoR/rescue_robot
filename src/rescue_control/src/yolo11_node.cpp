@@ -253,7 +253,7 @@ int main(int argc, char** argv) {
   for (int i = 1; i <= 2; ++i) {
     const std::string prefix = "camera" + std::to_string(i);
     rescue_control::CameraConfig config;
-    pnh.param(prefix + "/enabled", config.enabled, true);
+    pnh.param(prefix + "/enabled", config.enabled, i == 1);
     if (!config.enabled) {
       ROS_INFO("%s disabled by parameter", prefix.c_str());
       continue;

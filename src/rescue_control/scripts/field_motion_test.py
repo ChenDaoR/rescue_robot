@@ -4,8 +4,8 @@
 序列：
     1. 前进 0.1 m/s，持续 3 s
     2. 原地左转 10°/s，持续 3 s
-    3. 舵机 1 → 125°，等 2 s
-    4. 舵机 1 → 145°
+    3. 舵机 2 → 搜索常态，等 2 s
+    4. 舵机 2 → 套取位
     5. 结束
 
 用法：
@@ -13,8 +13,7 @@
 
 按 serial_bridge 的约定持续发布 cmd_vel（桥侧负责重发与超时补零速）。
 
-注意：套取机构的上下角度限位**尚未标定**，125°/145° 只是临时测试值，
-超出机构安全范围会造成干涉、损坏结构。实测前先确认当前角度在安全区间内。
+仅检查舵机时使用 bt/frame_servo_test.xml，本脚本还会驱动车体。
 """
 import math
 import sys
@@ -31,9 +30,7 @@ FORWARD_SECONDS = 3.0       # 前进时长 s
 TURN_RATE_DPS = 10.0        # 左转角速度 °/s
 TURN_SECONDS = 3.0          # 左转时长 s
 
-SERVO_ID = 1                # 带动方框的舵机编号（第一版套取方案）
-SERVO_ANGLE_A = 125.0       # TODO: 限位待标定，临时值
-SERVO_ANGLE_B = 145.0       # TODO: 限位待标定，临时值
+SERVO_ID = 2
 SERVO_HOLD_SECONDS = 2.0    # 两个角度之间的停留时间 s
 
 CMD_RATE_HZ = 20.0          # cmd_vel 发布频率
@@ -43,6 +40,10 @@ ONLINE_WAIT_SECONDS = 5.0   # 等待 /vehicle/online 的时间
 
 class FieldTest:
     def __init__(self):
+        self.rest_angle = float(rospy.get_param('~scatter_rest_angle_deg', 110.0))
+        self.enclose_angle = float(rospy.get_param('~enclose_angle_deg', 145.0))
+        if not all(110 <= angle <= 150 for angle in (self.rest_angle, self.enclose_angle)):
+            raise ValueError("Frame servo angle outside [110, 150]")
         self.rate = rospy.Rate(CMD_RATE_HZ)
         self.online = None
         self.t0 = rospy.Time.now()
@@ -117,7 +118,7 @@ class FieldTest:
         self.log('序列：前进 %.1f m/s × %.0f s → 左转 %.0f°/s × %.0f s → '
                  '舵机 %.0f° → %.0f s → 舵机 %.0f°'
                  % (FORWARD_SPEED_MPS, FORWARD_SECONDS, TURN_RATE_DPS,
-                    TURN_SECONDS, SERVO_ANGLE_A, SERVO_HOLD_SECONDS, SERVO_ANGLE_B))
+                    TURN_SECONDS, self.rest_angle, SERVO_HOLD_SECONDS, self.enclose_angle))
         self.stop(hold=LEAD_IN_SECONDS)
 
         # 1. 前进
@@ -128,15 +129,15 @@ class FieldTest:
         self.publish_vel(0.0, math.radians(TURN_RATE_DPS), TURN_SECONDS, '原地左转')
         self.stop(hold=0.5)
 
-        # 3. 舵机：先 125°，停 2 s，再 145°
-        self.send_servo(SERVO_ANGLE_A)
+        # 3. 舵机：先回常态，停 2 s，再到套取位
+        self.send_servo(self.rest_angle)
         rospy.sleep(SERVO_HOLD_SECONDS)
-        self.send_servo(SERVO_ANGLE_B)
+        self.send_servo(self.enclose_angle)
 
         self.log('完成：前进 %.1f m/s × %.0f s，左转 %.0f°/s × %.0f s，'
                  '舵机 %d 号 %.0f° → %.0f°'
                  % (FORWARD_SPEED_MPS, FORWARD_SECONDS, TURN_RATE_DPS, TURN_SECONDS,
-                    SERVO_ID, SERVO_ANGLE_A, SERVO_ANGLE_B))
+                    SERVO_ID, self.rest_angle, self.enclose_angle))
 
 
 def main():

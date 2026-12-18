@@ -40,6 +40,10 @@ class DecisionSim:
         self.args = args
         self.rate = rospy.Rate(args.rate)
         self.servo_step = args.servo_step
+        self.frame_rest = float(rospy.get_param('~scatter_rest_angle_deg', 110.0))
+        self.frame_enclose = float(rospy.get_param('~enclose_angle_deg', 145.0))
+        if not all(110 <= angle <= 150 for angle in (self.frame_rest, self.frame_enclose)):
+            raise ValueError("Frame servo angle outside [110, 150]")
         self.servo_angle = {1: SERVO_CENTER, 2: SERVO_CENTER}
         self.online = None
         self.move_done_flag = False
@@ -255,9 +259,9 @@ class DecisionSim:
             self.servo_to(1, 45)
             self.servo_to(1, 225)
             self.servo_to(1, SERVO_CENTER)
-            self.servo_to(2, 90)
-            self.servo_to(2, 180)
-            self.servo_to(2, SERVO_CENTER)
+            self.servo_to(2, self.frame_rest)
+            self.servo_to(2, self.frame_enclose)
+            self.servo_to(2, self.frame_rest)
         else:
             self.log("   （--no-servo 跳过）")
 

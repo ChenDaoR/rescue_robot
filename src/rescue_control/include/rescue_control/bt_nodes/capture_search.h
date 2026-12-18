@@ -14,8 +14,8 @@ namespace rescue_control
 //   - 框内恰好 1 块 -> 确认窗口内稳定出现、且没有出现两块 -> 成功，交给 FineAlign；
 //   - 框内 2 块且间隙足够 -> 沿“远离另一块”的方向微调一小步；
 //   - 其余情况（贴死/压框/多块/其他物块）-> 打散循环：
-//       先后退一小段 -> 框降到中间角 155° -> 再前进一小段 ->
-//       原地自转一周 -> 框抬回 135°；
+//       先后退一小段 -> 框降到中间角 145° -> 再前进一小段 ->
+//       原地自转一周 -> 框抬回 110°；
 //   循环直到框内只剩一个目标块，或达到次数/超时上限。
 // 本节点同时控制底盘和舵机，是流程二里的一个完整技能；内部按步执行、可单独加载测试。
 class AdaptiveCaptureSearch : public BT::StatefulActionNode
@@ -73,7 +73,7 @@ private:
   double wait_timeout_ = 3.0;
   double odom_timeout_ = 0.5;
   int servo_id_ = 2;
-  double hold_angle_deg_ = 135.0;
+  double hold_angle_deg_ = 110.0;
   double hold_settle_ = 0.3;
   double micro_speed_ = 0.04;
   double micro_step_distance_ = 0.02;
@@ -87,13 +87,13 @@ private:
   double push_speed_ = 0.12;
   double push_distance_ = 0.06;
   double push_settle_ = 0.2;
-  double scatter_mid_angle_deg_ = 155.0;
+  double scatter_mid_angle_deg_ = 145.0;
   double scatter_mid_settle_ = 0.5;
   double scatter_turn_deg_ = 360.0;
   double scatter_turn_wz_ = 1.0;
   int scatter_turn_dir_ = 1;
   double scatter_turn_timeout_ = 8.0;
-  double scatter_rest_angle_deg_ = 135.0;
+  double scatter_rest_angle_deg_ = 110.0;
   double scatter_rest_settle_ = 0.5;
   int max_cycles_ = 3;
   double timeout_ = 30.0;

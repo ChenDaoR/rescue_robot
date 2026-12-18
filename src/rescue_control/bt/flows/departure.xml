@@ -7,29 +7,36 @@
   到达 departure_distance 后做最后一次对准，满足 exit_tol 才进入流程一。
 
   RunOnce 放在流程内部：单独加载本文件也不会反复重跑。
+  失败只重试本轮，不结束整场比赛。
 -->
 <root BTCPP_format="4">
   <BehaviorTree ID="Departure">
     <RunOnce>
-      <Sequence>
-        <LogMessage name="flow0_start" message="[flow0] cross obstacle departure"/>
-        <DriveStraightYawHold name="departure"
-                              speed="{departure_speed}"
-                              distance="{departure_distance}"
-                              odom_timeout="{odom_timeout}"
-                              timeout="{departure_timeout}"
-                              yaw_kp="{departure_yaw_kp}"
-                              yaw_kd="{departure_yaw_kd}"
-                              yaw_rate_alpha="{departure_yaw_rate_alpha}"
-                              max_wz="{departure_max_wz}"
-                              deadband_deg="{departure_deadband_deg}"
-                              stop_threshold_deg="{departure_stop_threshold_deg}"
-                              rotate_max_wz="{departure_rotate_max_wz}"
-                              stop_settle="{departure_stop_settle}"
-                              exit_tol_deg="{departure_exit_tol_deg}"
-                              align_timeout="{departure_align_timeout}"/>
-        <LogMessage name="flow0_done" message="[flow0] departure finished"/>
-      </Sequence>
+      <!-- 出发失败（超时、末次对准不过、里程计中断）只重启本轮，
+           绝不把 FAILURE 传给整棵树。 -->
+      <RetryUnlessHardFail hard_fail="false">
+        <Sequence>
+          <LogMessage name="flow0_start" message="[flow0] cross obstacle departure"/>
+          <ServoSet name="init_frame" id="{servo_id}"
+                    angle_deg="{init_angle_deg}" settle="{lift_settle}"/>
+          <DriveStraightYawHold name="departure"
+                                speed="{departure_speed}"
+                                distance="{departure_distance}"
+                                odom_timeout="{odom_timeout}"
+                                timeout="{departure_timeout}"
+                                yaw_kp="{departure_yaw_kp}"
+                                yaw_kd="{departure_yaw_kd}"
+                                yaw_rate_alpha="{departure_yaw_rate_alpha}"
+                                max_wz="{departure_max_wz}"
+                                deadband_deg="{departure_deadband_deg}"
+                                stop_threshold_deg="{departure_stop_threshold_deg}"
+                                rotate_max_wz="{departure_rotate_max_wz}"
+                                stop_settle="{departure_stop_settle}"
+                                exit_tol_deg="{departure_exit_tol_deg}"
+                                align_timeout="{departure_align_timeout}"/>
+          <LogMessage name="flow0_done" message="[flow0] departure finished"/>
+        </Sequence>
+      </RetryUnlessHardFail>
     </RunOnce>
   </BehaviorTree>
 </root>

@@ -22,6 +22,12 @@ double wrapPi(double angle)
   return std::atan2(std::sin(angle), std::cos(angle));
 }
 
+double mapYawInField(const Pose2D& start, double start_chassis_map_yaw,
+                     double map_rotation_rad)
+{
+  return start.yaw - start_chassis_map_yaw - map_rotation_rad;
+}
+
 Pose2D worldToMap(const Pose2D& start, double map_yaw_world,
                   const Pose2D& world)
 {
@@ -59,11 +65,25 @@ bool startWorldPose(int spawn_id, Pose2D& out)
   }
 }
 
+std::optional<Pose2D> fieldCenterInMap(int spawn_id, double start_chassis_map_yaw,
+                                     double map_rotation_rad)
+{
+  Pose2D start;
+  if (!startWorldPose(spawn_id, start) || !std::isfinite(start_chassis_map_yaw) ||
+      !std::isfinite(map_rotation_rad))
+  {
+    return std::nullopt;
+  }
+  return worldToMap(start, mapYawInField(start, start_chassis_map_yaw, map_rotation_rad),
+                    Pose2D{});
+}
+
 SafeZonePlan planSafeZoneRoute(int spawn_id, int safe_zone, int target_class,
                                double stage_distance, double push_distance,
                                double sub_area_offset, double zone_margin,
                                double start_chassis_map_yaw,
-                               double map_rotation_rad)
+                               double map_rotation_rad,
+                               std::optional<double> center_return_offset)
 {
   SafeZonePlan plan;
 
@@ -78,12 +98,19 @@ SafeZonePlan planSafeZoneRoute(int spawn_id, int safe_zone, int target_class,
     plan.reason = "invalid safe_zone";
     return plan;
   }
+  if (center_return_offset &&
+      (!std::isfinite(*center_return_offset) || *center_return_offset < 0.0 ||
+       *center_return_offset >= kZoneEntryY))
+  {
+    plan.reason = "invalid center return offset";
+    return plan;
+  }
   if (!std::isfinite(stage_distance) || !std::isfinite(push_distance) ||
       !std::isfinite(sub_area_offset) || !std::isfinite(zone_margin) ||
       !std::isfinite(start_chassis_map_yaw) ||
       !std::isfinite(map_rotation_rad) || stage_distance <= 0.0 ||
-      push_distance <= 0.0 || sub_area_offset < 0.0 ||
-      sub_area_offset > 0.30 || zone_margin < 0.0)
+      push_distance <= 0.0 || std::fabs(sub_area_offset) > 0.30 ||
+      zone_margin < 0.0)
   {
     plan.reason = "invalid route distance";
     return plan;
@@ -94,18 +121,9 @@ SafeZonePlan planSafeZoneRoute(int spawn_id, int safe_zone, int target_class,
   // 世界（场地）→地图的旋转 = 出发点底盘朝向 - 上电底盘在 map 的 yaw。
   // map_rotation_rad 用来标定实际场地/摆放相对这个假设的整体旋转。
   const double map_yaw_world =
-      start.yaw - start_chassis_map_yaw - map_rotation_rad;
+      mapYawInField(start, start_chassis_map_yaw, map_rotation_rad);
 
-  bool supply_area = false;
-  if (target_class == 0 || target_class == 2)
-  {
-    supply_area = true;  // material / core
-  }
-  else if (target_class == 3)
-  {
-    supply_area = false;  // casualty
-  }
-  else
+  if (target_class != 0 && target_class != 2 && target_class != 3)
   {
     plan.reason = target_class == 1 ? "danger target is not transportable"
                                     : "unknown target class";
@@ -115,27 +133,36 @@ SafeZonePlan planSafeZoneRoute(int spawn_id, int safe_zone, int target_class,
   // 红方在北侧（y>0），蓝方在南侧（y<0）。
   const double zone_sign = (safe_zone == 2) ? -1.0 : 1.0;
 
-  // 红方物资区在西、伤员区在东；蓝方相反。
-  double sub_x = 0.0;
-  if (safe_zone == 1)
-  {
-    sub_x = supply_area ? -sub_area_offset : sub_area_offset;
-  }
-  else
-  {
-    sub_x = supply_area ? sub_area_offset : -sub_area_offset;
-  }
+  // 安全区局部系：n 朝区内，l 为面向入口时的左侧。
+  // 类别决定半区；兼容旧有符号值，但其符号不再允许跨半区投送。
+  const double left_offset = (target_class == 3 ? -1.0 : 1.0) *
+                             std::fabs(sub_area_offset);
+  const double nx = 0.0;
+  const double ny = zone_sign;
+  const double lx = -ny;
+  const double ly = nx;
 
   const double entry_y = zone_sign * kZoneEntryY;
   const double entry_yaw_world = zone_sign * 90.0 * kDegToRad;
-  const Pose2D stage_world{
-      sub_x, entry_y - zone_sign * stage_distance, entry_yaw_world};
-  const Pose2D push_end_world{
-      sub_x, stage_world.y + zone_sign * push_distance, entry_yaw_world};
-
-  plan.stage = worldToMap(start, map_yaw_world, stage_world);
-  plan.push_end = worldToMap(start, map_yaw_world, push_end_world);
+  const auto zonePoint = [&](double forward, double left) {
+    return Pose2D{nx * forward + lx * left,
+                  entry_y + ny * forward + ly * left, entry_yaw_world};
+  };
+  plan.spawn_world = start;
+  plan.map_yaw_world = map_yaw_world;
+  plan.stage_world = zonePoint(-stage_distance, left_offset);
+  plan.push_end_world = zonePoint(-stage_distance + push_distance, left_offset);
+  plan.stage = worldToMap(start, map_yaw_world, plan.stage_world);
+  plan.push_end = worldToMap(start, map_yaw_world, plan.push_end_world);
   plan.entry_yaw_map = plan.stage.yaw;
+  plan.supply_area = target_class != 3;
+  plan.left_offset = left_offset;
+  if (center_return_offset)
+  {
+    plan.center_return = worldToMap(
+        start, map_yaw_world,
+        {0.0, zone_sign * *center_return_offset, -entry_yaw_world});
+  }
 
   // 本方安全区外廓；前缘在外侧，后缘靠围栏。
   const double y0 = zone_sign * kZoneEntryY;

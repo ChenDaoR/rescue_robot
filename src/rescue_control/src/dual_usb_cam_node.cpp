@@ -179,13 +179,21 @@ class DualUsbCamNode {
   bool init() {
     const char* labels[2] = {"camera1", "camera2"};
     CameraConfig configs[2];
-    bool configured[2];
+    bool configured[2] = {};
+    ros::NodeHandle pnh("~");
+    std::size_t enabled_count = 0;
     for (int i = 0; i < 2; ++i) {
+      bool enabled;
+      pnh.param(std::string(labels[i]) + "/enabled", enabled, i == 0);
+      if (!enabled) {
+        continue;
+      }
+      ++enabled_count;
       configured[i] = loadCameraConfig(labels[i], &configs[i]);
     }
 
     if (!configured[0] && !configured[1]) {
-      ROS_FATAL("both cameras are misconfigured; exiting");
+      ROS_FATAL("no enabled camera has a valid configuration; exiting");
       return false;
     }
     if (configured[0] && configured[1]) {
@@ -216,13 +224,13 @@ class DualUsbCamNode {
     }
 
     if (cameras_.empty()) {
-      ROS_FATAL("neither camera could be started; exiting");
+      ROS_FATAL("no enabled camera could be started; exiting");
       return false;
     }
-    if (cameras_.size() == 1) {
-      ROS_WARN("only one camera is running; continuing with the working camera");
+    if (cameras_.size() < enabled_count) {
+      ROS_WARN("%zu of %zu enabled cameras started", cameras_.size(), enabled_count);
     } else {
-      ROS_INFO("both cameras started");
+      ROS_INFO("%zu camera(s) started", cameras_.size());
     }
     return true;
   }

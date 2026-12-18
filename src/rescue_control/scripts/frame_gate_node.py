@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""近端框口判定节点：135° 套取框在 camera2 图像中的开口 -> FrameGateFeedback。
+"""近端框口判定节点：共用相机图像中的 110° 框口 -> FrameGateFeedback。
 
 标定思路：
-  - 在 135° 常态、空框状态下拍一张图，标出框口四角（归一化图像坐标）；
+  - 在 110° 常态、空框状态下拍一张图，标出框口四角（归一化图像坐标）；
   - 框口按“底部开放”处理：只判上边、左边、右边，近边在画面外，不判；
   - 用 bbox 上边的两个角（缩放后）判定是否落在框口内：
       当前标定的框口向下张开，bbox 轴对齐，上边两个角是最远/最窄的约束，
@@ -12,8 +12,8 @@
   - 非对称余量：
       safe_margin 判定“这一块稳稳可套”时向内收；
       risk_extra  判定“别的块会不会被一起套”时向外扩；
-  - 框内或压框边的目标总共恰好 1 个即 suitable（135° 半框住即可）；
-  - 只有舵机在 135° 时才判定；155° 打散过程直接发 valid=false；
+  - 框内或压框边的目标总共恰好 1 个即 suitable（110° 半框住即可）；
+  - 只有舵机在 110° 时才判定；145° 打散过程直接发 valid=false；
   - 目标、其他类、危险类都使用同一套“开放框口 + 上边两点”的判定。
 
 不做运动控制；微调、前推、抬落框、后退由 AdaptiveCaptureSearch 技能节点执行。
@@ -35,11 +35,20 @@ def class_allowed(mask, class_id):
 class FrameGateNode(object):
     def __init__(self):
         self.detections_topic = rospy.get_param(
-            '~detections_topic', '/camera2/detections')
+            '~detections_topic', '/camera1/detections')
         self.feedback_topic = rospy.get_param(
             '~feedback_topic', '/decision/frame_gate_feedback')
-        self.target_class_mask = int(rospy.get_param('~target_class_mask', 1))
+        # 物资组默认包含普通物资(bit0)与核心物资(bit2)；伤员(bit3)单独归类。
+        self.target_class_mask = int(rospy.get_param('~target_class_mask', 5))
+        self.casualty_class_mask = int(
+            rospy.get_param('~casualty_class_mask', 8))
         self.danger_class_mask = int(rospy.get_param('~danger_class_mask', 2))
+        self.max_in_frame_targets = int(
+            rospy.get_param('~max_in_frame_targets', 3))
+        self.max_casualty_targets = int(
+            rospy.get_param('~max_casualty_targets', 1))
+        self.casualty_capture_enable = bool(
+            rospy.get_param('~casualty_capture_enable', True))
         self.min_score = float(rospy.get_param('~min_score', 0.4))
 
         self.frame_known = bool(rospy.get_param('~frame_calibrated', False))
@@ -62,11 +71,11 @@ class FrameGateNode(object):
         self.risk_extra = float(rospy.get_param('~risk_extra', 0.01))
         self.legacy_inside_margin = rospy.get_param('~inside_margin', None)
 
-        # 只在 135° 常态下判定；155° 打散过程不检测。
+        # 只在 110° 常态下判定；145° 打散过程不检测。
         self.servo_cmd_topic = rospy.get_param(
             '~servo_cmd_topic', '/decision/cmd_servo')
         self.servo_id = int(rospy.get_param('~servo_id', 2))
-        self.valid_angle_deg = float(rospy.get_param('~valid_angle_deg', 135.0))
+        self.valid_angle_deg = float(rospy.get_param('~valid_angle_deg', 110.0))
         self.angle_tol_deg = float(rospy.get_param('~angle_tol_deg', 4.0))
         self.servo_valid_delay = float(
             rospy.get_param('~servo_valid_delay', 0.2))
@@ -86,6 +95,7 @@ class FrameGateNode(object):
         self.lock = threading.Lock()
         self.latest_msg = None
         self.latest_time = None
+        self.detection_seq = 0
         self.servo_angle = None
         self.servo_time = None
         self.last_log_time = 0.0
@@ -103,13 +113,19 @@ class FrameGateNode(object):
         rospy.loginfo(
             "[frame_gate] %s -> %s calibrated=%d poly=%s "
             "scale=%.2f safe_margin=%.3f risk_extra=%.3f gap_ratio=%.2f "
-            "servo=%d valid_angle=%.1f+/-%.1f delay=%.2f",
+            "servo=%d valid_angle=%.1f+/-%.1f delay=%.2f "
+            "mat_mask=0x%02x cas_mask=0x%02x danger_mask=0x%02x "
+            "max_targets=%d max_casualty=%d casualty_enable=%d",
             self.detections_topic, self.feedback_topic,
             1 if self.frame_known else 0,
             ",".join("(%.3f,%.3f)" % p for p in self.poly),
             self.bbox_scale, self.safe_margin, self.risk_extra,
             self.min_gap_ratio, self.servo_id, self.valid_angle_deg,
-            self.angle_tol_deg, self.servo_valid_delay)
+            self.angle_tol_deg, self.servo_valid_delay,
+            self.target_class_mask, self.casualty_class_mask,
+            self.danger_class_mask, self.max_in_frame_targets,
+            self.max_casualty_targets,
+            1 if self.casualty_capture_enable else 0)
         if self.legacy_inside_margin is not None:
             rospy.logwarn(
                 "[frame_gate] ~inside_margin is deprecated and ignored; "
@@ -120,9 +136,20 @@ class FrameGateNode(object):
 
     def _validate_params(self):
         if self.target_class_mask < 0:
-            self.target_class_mask = 1
+            self.target_class_mask = 5
+        if self.casualty_class_mask < 0:
+            self.casualty_class_mask = 0
         if self.danger_class_mask < 0:
             self.danger_class_mask = 0
+        if self.max_in_frame_targets < 1:
+            self.max_in_frame_targets = 1
+        if self.max_casualty_targets < 1:
+            self.max_casualty_targets = 1
+        if self.casualty_capture_enable and (
+                self.casualty_class_mask & self.target_class_mask):
+            rospy.logwarn(
+                "[frame_gate] casualty_class_mask overlaps target_class_mask; "
+                "material mask takes priority")
         self.min_score = max(0.0, min(1.0, self.min_score))
         self.bbox_scale = max(0.3, min(1.0, self.bbox_scale))
         self.safe_margin = max(0.0, min(0.2, self.safe_margin))
@@ -139,11 +166,14 @@ class FrameGateNode(object):
         with self.lock:
             self.latest_msg = msg
             self.latest_time = time.monotonic()
+            self.detection_seq += 1
 
     def _on_servo_cmd(self, msg):
         if int(msg.id) != self.servo_id:
             return
         angle = float(msg.angle_deg)
+        if not math.isfinite(angle) or (self.servo_id == 2 and not 110 <= angle <= 150):
+            return
         now = time.monotonic()
         with self.lock:
             changed = (self.servo_angle is None or
@@ -159,7 +189,7 @@ class FrameGateNode(object):
         if angle is None or stamp is None:
             return False, 'servo_unknown', angle
         if abs(angle - self.valid_angle_deg) > self.angle_tol_deg:
-            return False, 'not_135', angle
+            return False, 'not_at_rest', angle
         if now - stamp < self.servo_valid_delay:
             return False, 'servo_settling', angle
         return True, '', angle
@@ -191,6 +221,10 @@ class FrameGateNode(object):
                 'v': v,
                 'w': x2 - x1,
                 'h': y2 - y1,
+                'x1': x1,
+                'y1': y1,
+                'x2': x2,
+                'y2': y2,
             })
         return items
 
@@ -244,6 +278,36 @@ class FrameGateNode(object):
         return (self._point_in_open(tl, margin) and
                 self._point_in_open(tr, margin))
 
+    def _item_touches_region(self, item, expand):
+        """保守判定：未缩放 bbox 任意关键点落进开放框口（向外扩 expand）。
+
+        用于伤员/危险/其他类别的互斥保护，避免大框（如 80mm 伤员）
+        只露边时因上边两点规则漏计，导致物资和伤员被同时框住。
+        """
+        pts = [
+            (item['x1'], item['y1']),
+            (item['x2'], item['y1']),
+            (item['x1'], item['y2']),
+            (item['x2'], item['y2']),
+            (item['u'], item['v']),
+            (item['u'], item['y1']),
+            (item['u'], item['y2']),
+            (item['x1'], item['v']),
+            (item['x2'], item['v']),
+        ]
+        for p in pts:
+            if self._point_in_open(p, -expand):
+                return True
+        # bbox 横跨框口：检查框口上边若干点是否落在 bbox 内。
+        u1, v1 = self.poly[0]
+        u2, v2 = self.poly[1]
+        top_v = 0.5 * (v1 + v2)
+        for u in (u1, 0.5 * (u1 + u2), u2):
+            if item['x1'] <= u <= item['x2'] and \
+                    item['y1'] <= top_v <= item['y2']:
+                return True
+        return False
+
     def _pair_gap(self, a, b):
         du = b['u'] - a['u']
         dv = b['v'] - a['v']
@@ -278,7 +342,8 @@ class FrameGateNode(object):
 
     def _publish(self, valid, inside_target, partial_target, inside_other,
                  target_count, suitable, separable, forbidden, pair_gap,
-                 adjust, keeper, other, confidence, state, frame_id):
+                 adjust, keeper, other, confidence, state, frame_id,
+                 detection_seq=0):
         msg = FrameGateFeedback()
         msg.header.stamp = rospy.Time.now()
         msg.header.frame_id = frame_id
@@ -294,9 +359,12 @@ class FrameGateNode(object):
         msg.pair_gap = pair_gap
         msg.adjust_vx = adjust[0]
         msg.adjust_vy = adjust[1]
+        msg.detection_seq = detection_seq
+        msg.keeper_class_id = -1
         if keeper is not None:
             msg.keeper_u = keeper['u']
             msg.keeper_v = keeper['v']
+            msg.keeper_class_id = keeper['class']
         if other is not None:
             msg.other_u = other['u']
             msg.other_v = other['v']
@@ -306,7 +374,7 @@ class FrameGateNode(object):
 
     def _log(self, now, state, text):
         # 舵机未就绪状态只在状态变化时打印；正常判定状态最多每 5 s 一条。
-        periodic = state not in ('servo_unknown', 'not_135', 'servo_settling')
+        periodic = state not in ('servo_unknown', 'not_at_rest', 'servo_settling')
         if state != self.last_state or \
                 (periodic and now - self.last_log_time >= 5.0):
             self.last_state = state
@@ -320,6 +388,7 @@ class FrameGateNode(object):
             with self.lock:
                 msg = self.latest_msg
                 msg_time = self.latest_time
+                detection_seq = self.detection_seq
 
             if msg is None:
                 rate.sleep()
@@ -360,8 +429,14 @@ class FrameGateNode(object):
             items = self._items(msg)
             targets = [i for i in items
                        if class_allowed(self.target_class_mask, i['class'])]
+            casualties = [i for i in items
+                          if not class_allowed(self.target_class_mask,
+                                               i['class']) and
+                          class_allowed(self.casualty_class_mask, i['class'])]
             others = [i for i in items
-                      if not class_allowed(self.target_class_mask, i['class'])]
+                      if not class_allowed(self.target_class_mask, i['class'])
+                      and not class_allowed(self.casualty_class_mask,
+                                            i['class'])]
 
             # safe：稳稳在框内；risky：只在扩张后的风险区内（压边/临界）。
             safe_targets = []
@@ -372,20 +447,19 @@ class FrameGateNode(object):
                 elif self._item_in_region(item, -self.risk_extra):
                     risky_targets.append(item)
 
-            # 其他类/危险类同样使用开放框口判定；按风险区保守计数。
-            other_risk = [i for i in others
-                          if self._item_in_region(i, -self.risk_extra)]
-            inside_other = len(other_risk)
+            # 其他类/危险类/伤员按未缩放 bbox 保守判定是否碰到框口，
+            # 避免大框只露边时漏计。
+            other_touch = [i for i in others
+                           if self._item_touches_region(i, self.risk_extra)]
+            casualty_touch = [i for i in casualties
+                              if self._item_touches_region(i, self.risk_extra)]
             forbidden = any(class_allowed(self.danger_class_mask, i['class'])
-                            for i in other_risk)
+                            for i in other_touch)
+            cas_count = len(casualty_touch)
 
             inside_target = len(safe_targets)
             partial_target = len(risky_targets)
-            # 框口内或压框边的目标总共只有 1 个即认为可套取：
-            # 135° 常态下物块通常就是“半框住”（框口底边开放），
-            # 这属于正常套取状态，不能因为 partial 就判成不可套。
             in_frame_target = inside_target + partial_target
-            suitable = (in_frame_target == 1 and inside_other == 0)
 
             keeper = None
             other = None
@@ -393,61 +467,107 @@ class FrameGateNode(object):
             adjust = (0.0, 0.0)
             confidence = 0.0
             separable = False
-            if inside_other == 0 and partial_target == 0 and \
-                    inside_target == 2:
-                keeper, other = safe_targets[0], safe_targets[1]
-                cu, cv = self._centroid()
-                if math.hypot(safe_targets[1]['u'] - cu,
-                              safe_targets[1]['v'] - cv) < \
-                        math.hypot(safe_targets[0]['u'] - cu,
-                                   safe_targets[0]['v'] - cv):
-                    keeper, other = safe_targets[1], safe_targets[0]
-                gap = self._pair_gap(keeper, other)
-                separable = gap >= self.min_gap_ratio * self.single_w
-                adjust = self._adjust_dir(keeper, other)
-                confidence = min(keeper['score'], other['score'])
-            elif inside_other == 0 and inside_target == 1 and \
-                    partial_target >= 1:
-                # 一块稳稳在框内、其余在风险区：沿“远离最近风险块”的方向
-                # 继续微调。风险块可能不止一个，取与框内块间隙最小的那个。
-                keeper = safe_targets[0]
-                other = min(risky_targets,
-                            key=lambda p: self._pair_gap(keeper, p))
-                gap = self._pair_gap(keeper, other)
-                separable = True
-                adjust = self._adjust_dir(keeper, other)
-                confidence = min(keeper['score'], other['score'])
-            elif in_frame_target == 1:
-                keeper = safe_targets[0] if safe_targets else risky_targets[0]
-                confidence = keeper['score']
+
+            # 只有“纯伤员框”才走伤员分支；物资与伤员同框时两个条件都不满足。
+            casualty_hit = (self.casualty_capture_enable and cas_count > 0
+                            and in_frame_target == 0)
+            if casualty_hit:
+                inside_other = len(other_touch)
+                inside_target = cas_count
+                partial_target = 0
+                in_frame_target = cas_count
+                suitable = (1 <= cas_count <= self.max_casualty_targets and
+                            inside_other == 0)
+                keeper = casualty_touch[0]
+                confidence = min(i['score'] for i in casualty_touch)
+                if cas_count == 2 and inside_other == 0:
+                    # 两个伤员同框时与物资双块一样先尝试有限步横向偏移，
+                    # 避免只能直接落入定向撞击而把两块一起推着走。
+                    first, second = casualty_touch[0], casualty_touch[1]
+                    cu, cv = self._centroid()
+                    if math.hypot(second['u'] - cu, second['v'] - cv) < \
+                            math.hypot(first['u'] - cu, first['v'] - cv):
+                        keeper, other = second, first
+                    else:
+                        keeper, other = first, second
+                    gap = self._pair_gap(keeper, other)
+                    separable = gap >= self.min_gap_ratio * self.single_w
+                    adjust = self._adjust_dir(keeper, other)
+                    confidence = min(keeper['score'], other['score'])
+            else:
+                # 伤员未启用或与物资同框时，都计入 other 以拒绝该框。
+                inside_other = len(other_touch) + cas_count
+                suitable = (1 <= in_frame_target <= self.max_in_frame_targets
+                            and inside_other == 0)
+                if inside_other == 0 and partial_target == 0 and \
+                        inside_target == 2:
+                    keeper, other = safe_targets[0], safe_targets[1]
+                    cu, cv = self._centroid()
+                    if math.hypot(safe_targets[1]['u'] - cu,
+                                  safe_targets[1]['v'] - cv) < \
+                            math.hypot(safe_targets[0]['u'] - cu,
+                                       safe_targets[0]['v'] - cv):
+                        keeper, other = safe_targets[1], safe_targets[0]
+                    gap = self._pair_gap(keeper, other)
+                    separable = gap >= self.min_gap_ratio * self.single_w
+                    adjust = self._adjust_dir(keeper, other)
+                    confidence = min(keeper['score'], other['score'])
+                elif inside_other == 0 and inside_target == 1 and \
+                        partial_target >= 1:
+                    # 一块稳稳在框内、其余在风险区：沿“远离最近风险块”的
+                    # 方向继续微调。风险块可能不止一个，取与框内块间隙最小
+                    # 的那个。
+                    keeper = safe_targets[0]
+                    other = min(risky_targets,
+                                key=lambda p: self._pair_gap(keeper, p))
+                    gap = self._pair_gap(keeper, other)
+                    separable = True
+                    adjust = self._adjust_dir(keeper, other)
+                    confidence = min(keeper['score'], other['score'])
+                elif in_frame_target == 1:
+                    keeper = (safe_targets[0] if safe_targets
+                              else risky_targets[0])
+                    confidence = keeper['score']
+                elif in_frame_target > 1 and inside_other == 0:
+                    confidence = min(i['score']
+                                     for i in safe_targets + risky_targets)
 
             if suitable:
-                state = 'single_ok'
+                if casualty_hit:
+                    state = 'casualty_ok'
+                elif in_frame_target > 1:
+                    state = 'multi_ok'
+                else:
+                    state = 'single_ok'
+            elif casualty_hit:
+                state = 'pair_separated' if separable else 'casualty_blocked'
             elif separable:
                 state = 'pair_separated'
+            elif inside_other > 0:
+                state = 'other_block'
             elif inside_target == 2:
                 state = 'pair_tight'
             elif inside_target > 2:
                 state = 'multi'
             elif partial_target > 0:
                 state = 'partial'
-            elif inside_other > 0:
-                state = 'other_block'
             else:
                 state = 'no_target'
 
+            active_total = cas_count if casualty_hit else len(targets)
             self._publish(True, inside_target, partial_target, inside_other,
-                          len(targets), suitable, separable, forbidden, gap,
+                          active_total, suitable, separable, forbidden, gap,
                           adjust, keeper, other, confidence, state,
-                          frame_id)
+                          frame_id, detection_seq)
             self._log(
                 now, state,
-                'inside=%d partial=%d other=%d gap=%+.3f suitable=%s '
+                'inside=%d partial=%d other=%d cas=%d gap=%+.3f suitable=%s '
                 'separable=%s forbidden=%s adjust=(%.2f, %.2f) state=%s '
                 'scale=%.2f sm=%.3f re=%.3f'
-                % (inside_target, partial_target, inside_other, gap, suitable,
-                   separable, forbidden, adjust[0], adjust[1], state,
-                   self.bbox_scale, self.safe_margin, self.risk_extra))
+                % (inside_target, partial_target, inside_other, cas_count,
+                   gap, suitable, separable, forbidden, adjust[0], adjust[1],
+                   state, self.bbox_scale, self.safe_margin,
+                   self.risk_extra))
             rate.sleep()
 
     def _on_shutdown(self):
