@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <deque>
 #include <string>
 
 #include <nav_msgs/Odometry.h>
@@ -130,6 +131,8 @@ public:
   const BlockDetectionArrayConstPtr& blocks() const { return blocks_; }
   // 最近一次检测距今不超过 max_age_s 才算可用。
   bool blocksFresh(double max_age_s) const;
+  // 返回与最新 blocks_camera 同一图像时间戳的原始检测。
+  Detection2DArrayConstPtr rawForBlocks(double max_age_s) const;
   // 检测帧序号：每收到一帧自增，搜索节点用它在观察窗口内按帧计数。
   uint64_t blocksSeq() const { return blocks_seq_; }
 
@@ -148,6 +151,32 @@ public:
   const FrameGateInfo& frameGate() const { return frame_gate_; }
   bool frameGateFresh(double max_age_s) const;
 
+  // 流程二跨重试保留的轻量状态：连续定向撞击次数，以及放弃当前目标后
+  // 暂时跳过的地图点（供 SearchForTarget 按朝向抑制，避免再锁同一堆）。
+  int bumpAttemptCount() const { return bump_attempt_count_; }
+  int incrementBumpAttemptCount() { return ++bump_attempt_count_; }
+  void resetBumpAttemptCount() { bump_attempt_count_ = 0; }
+  bool skipTargetActive() const { return skip_target_active_; }
+  double skipTargetX() const { return skip_target_x_; }
+  double skipTargetY() const { return skip_target_y_; }
+  void setSkipTarget(double x, double y)
+  {
+    skip_target_active_ = true;
+    skip_target_x_ = x;
+    skip_target_y_ = y;
+  }
+  void clearSkipTarget()
+  {
+    skip_target_active_ = false;
+    skip_target_x_ = 0.0;
+    skip_target_y_ = 0.0;
+  }
+  void clearBumpState()
+  {
+    resetBumpAttemptCount();
+    clearSkipTarget();
+  }
+
 private:
   bool online_ = false;
   uint8_t source_ = 0;
@@ -163,8 +192,18 @@ private:
   Detection2DArrayConstPtr near_blocks_;
   std::chrono::steady_clock::time_point near_blocks_rx_{};
   uint64_t near_blocks_seq_ = 0;
+  struct RawFrame
+  {
+    Detection2DArrayConstPtr message;
+    std::chrono::steady_clock::time_point received;
+  };
+  std::deque<RawFrame> raw_frames_;
   FineAlignInfo fine_align_;
   FrameGateInfo frame_gate_;
+  int bump_attempt_count_ = 0;
+  bool skip_target_active_ = false;
+  double skip_target_x_ = 0.0;
+  double skip_target_y_ = 0.0;
 };
 
 }  // namespace rescue_control

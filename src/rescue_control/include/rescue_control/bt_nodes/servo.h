@@ -4,6 +4,7 @@
 #include <ros/ros.h>
 
 #include <chrono>
+#include <cstdint>
 
 #include <rescue_control/decision/world_model.h>
 
@@ -30,7 +31,9 @@ private:
   {
     kWaitingOdom,
     kRunning,
+    kImpactTurn,
     kScatterSpin,
+    kFaceTarget,
     kScatterRest,
     kDone
   };
@@ -47,10 +50,17 @@ private:
   void publishZero();
   void sendServo(double angle_deg);
   void beginRun(const std::chrono::steady_clock::time_point& now);
+  BT::NodeStatus runImpactTurn(
+      const std::chrono::steady_clock::time_point& now);
   BT::NodeStatus runScatterSpin(
+      const std::chrono::steady_clock::time_point& now);
+  BT::NodeStatus runFaceTarget(
       const std::chrono::steady_clock::time_point& now);
   BT::NodeStatus runScatterRest(
       const std::chrono::steady_clock::time_point& now);
+  void resetScanTargets();
+  void sampleScanTargets();
+  void selectScanTarget();
   double traveled() const;
   TargetEstimate estimateTarget() const;
 
@@ -70,6 +80,12 @@ private:
   double hold_gain_ = 1.0;
   double hold_max_wz_ = 0.5;
   int servo_id_ = 2;
+  bool impact_turn_west_ = false;
+  double impact_yaw_world_deg_ = 180.0;
+  double impact_turn_gain_ = 2.0;
+  double impact_turn_tol_deg_ = 3.0;
+  double map_rotation_deg_ = 0.0;
+  double impact_target_yaw_map_ = 0.0;
   double scatter_turn_deg_ = 360.0;
   double scatter_turn_wz_ = 1.0;
   int scatter_turn_dir_ = 1;
@@ -78,12 +94,17 @@ private:
   double scatter_rest_settle_ = 0.5;
   double spin_yaw_deg_ = 999.0;
   double timeout_ = 20.0;
+  int scan_class_mask_ = 1;
+  double scan_min_conf_ = 0.5;
+  double isolation_radius_ = 0.3;
+  double face_target_yaw_map_ = 0.0;
 
   Phase phase_ = Phase::kWaitingOdom;
   std::chrono::steady_clock::time_point wait_start_;
   std::chrono::steady_clock::time_point start_time_;
   std::chrono::steady_clock::time_point last_log_;
   std::chrono::steady_clock::time_point scatter_start_time_;
+  std::chrono::steady_clock::time_point face_start_time_;
   std::chrono::steady_clock::time_point servo_settle_start_;
   double start_x_ = 0.0;
   double start_y_ = 0.0;
@@ -92,6 +113,14 @@ private:
   double spin_accum_rad_ = 0.0;
   bool had_target_ = false;
   bool holding_ = false;
+  uint64_t scan_last_seq_ = 0;
+  bool scan_have_seq_ = false;
+  bool scan_best_valid_ = false;
+  double scan_best_x_ = 0.0;
+  double scan_best_y_ = 0.0;
+  double scan_best_score_ = 0.0;
+  double scan_best_conf_ = 0.0;
+  int scan_best_neighbors_ = 0;
 };
 
 }  // namespace rescue_control

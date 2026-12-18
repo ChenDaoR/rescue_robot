@@ -1,0 +1,4 @@
+interface:
+  display_name: "Rescue Full-Flow Debug"
+  short_description: "Run full-flow robot trials with logging and automatic cleanup"
+  default_prompt: "Use $rescue-full-flow-debug to start a full-flow trial, wait for my launch, analyze logs, and stop the stack when the trial ends."

@@ -171,7 +171,7 @@ rknn_query(ctx, RKNN_QUERY_OUTPUT_ATTR)    // 9 个输出的 zp/scale
 
 ### 3.1 板端环境现状（实测）
 
-> **2026-11-27 更新**：本节是撰写时的快照。此后板端已装 `usb_cam` 0.3.7、接入 USB 相机（`/dev/video0` 采集，实测约 16.5 fps），并在 `~/ROS/rescue_robot`（分支 `feng/deploy`）建好 catkin 工作空间且编译通过。当前状态以 `doc/rescue/deployment_guide.md` 和 `doc/yolo/HANDOFF_ROS_DEPLOYMENT.md` §2 为准。
+> **2026-11-27 更新**：本节是撰写时的快照。此后板端已装 `usb_cam` 0.3.7、接入 USB 相机（`/dev/video0` 采集，实测约 16.5 fps），并在 `~/ROS/rescue_robot`（分支 `feng/deploy`）建好 catkin 工作空间且编译通过。当前状态以 `doc/archive/rescue/deployment_guide.md` 和 `doc/yolo/HANDOFF_ROS_DEPLOYMENT.md` §2 为准。
 
 | 项目 | 状态 | 说明 |
 |---|---|---|

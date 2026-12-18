@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1060" height="330" viewBox="0 0 1060 330" role="img" aria-labelledby="title desc">
+<title id="title">流程三：套取后直接运输</title><desc id="desc">落框后完成板端原动作，预推并规划入口。有定位取一次偏移，无定位按名义入口。底盘对位后切释放角并直接固定距离推进，不再视觉确认。</desc>
+<defs><marker id="a" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0 0L0 6L9 3Z" fill="#475569"/></marker></defs>
+<rect width="1060" height="330" rx="12" fill="#f8fafc"/>
+<g font-family="sans-serif" font-size="16" text-anchor="middle" fill="#0f172a">
+<text x="530" y="30" font-size="21">套取后直接切换；面向安全区左物资、右伤员</text>
+<g fill="#dbeafe" stroke="#2563eb"><rect x="20" y="65" width="180" height="70" rx="8"/><rect x="230" y="65" width="180" height="70" rx="8"/><rect x="440" y="65" width="180" height="70" rx="8"/><rect x="650" y="65" width="180" height="70" rx="8"/><rect x="860" y="65" width="180" height="70" rx="8"/></g>
+<text x="110" y="94">落框、机构等待</text><text x="110" y="118">板端原有邻块避让</text>
+<text x="320" y="94">原预推、运输等待</text><text x="320" y="118">直接进入规划</text>
+<text x="530" y="94">可选定位取一次偏移</text><text x="530" y="118">无数据用名义入口</text>
+<text x="740" y="94">底盘位置、航向对位</text><text x="740" y="118">切释放角并等待</text>
+<text x="950" y="94">固定距离推进</text><text x="950" y="118">抬框、后退、回场</text>
+<rect x="60" y="185" width="940" height="90" rx="8" fill="#dcfce7" stroke="#16a34a"/>
+<text x="530" y="216">不做视觉交接，不在运输位或释放位重新确认是否套住</text>
+<text x="530" y="244">急停、遥控接管、定位失效停车与原推进卡住检测继续生效</text>
+</g>
+<g stroke="#475569" stroke-width="2" fill="none" marker-end="url(#a)"><path d="M200 100H228"/><path d="M410 100H438"/><path d="M620 100H648"/><path d="M830 100H858"/></g>
+</svg>

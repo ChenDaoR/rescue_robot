@@ -2,13 +2,13 @@
 
 > 状态：维护中 ｜ 维护人：控制侧 ｜ 更新日期：2026-12-13
 > 适用包：`src/rescue_control`
-> 相关文档：`doc/rescue/firmware_interface_contract.md`（话题/TF 约定）、`doc/rescue/urdf_adaptation_guide.md`（相机外参）
+> 相关文档：`doc/rescue/firmware_interface_contract.md`（话题/TF 约定）、`doc/archive/rescue/urdf_adaptation_guide.md`（相机外参）
 >
 > **维护约定**：`rescue_control` 每次改动只要涉及"本地能跑、实机需要改配置/换依赖"的差异，就同步更新本文档的对应章节与变更记录。
 
 ## 1. 部署边界
 
-项目负责人已完成实机单摄链路调试与测试。板端 `perception` 使用 `camera1` 拉起相机、YOLO、近距校准、框口判定和物块定位。下一步直接按[行为树手调手册](bt_manual_test.md)联调。板端检测模型为 `/opt/models/modelv2.rknn`，`conf_threshold=0.55`。实机配置以板卡当前文件为准。
+项目负责人已完成实机单摄链路调试与测试。板端 `perception` 使用 `camera1` 拉起相机、YOLO、近距校准、框口判定和物块定位。下一步直接按[行为树手调手册](../../rescue/bt_manual_test.md)联调。板端检测模型为 `/opt/models/modelv2.rknn`，`conf_threshold=0.55`。实机配置以板卡当前文件为准。
 
 | 环境 | 用途 | 已知情况 |
 |---|---|---|
@@ -93,7 +93,7 @@ sudo udevadm control --reload-rules && sudo udevadm trigger
 
 ### 3.1 下位机串口设备
 
-`serial_bridge_node` 按 `~port` 打开与下位机相连的串口，协议参数固定 **921600 8N1、无流控**（见 [`doc/commu/上位机协议_v2.md`](../commu/上位机协议_v2.md)）。
+`serial_bridge_node` 按 `~port` 打开与下位机相连的串口，协议参数固定 **921600 8N1、无流控**（见 [`doc/commu/上位机协议_v2.md`](../../commu/上位机协议_v2.md)）。
 
 实机走**板载 UART `/dev/ttyS0`**，与下位机 MCU 的串口直连（注意电平匹配），不需要 udev 规则：
 

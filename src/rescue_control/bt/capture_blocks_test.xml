@@ -1,0 +1,8 @@
+<?xml version="1.0"?>
+<!-- 完整流程二只执行一轮。轮内仍可能无限重试，会运动、打散与落框。 -->
+<root BTCPP_format="4" main_tree_to_execute="CaptureBlocksTest">
+  <include path="flows/capture_blocks.xml"/>
+  <BehaviorTree ID="CaptureBlocksTest">
+    <RunOnce><SubTree ID="CaptureBlocks" _autoremap="true"/></RunOnce>
+  </BehaviorTree>
+</root>

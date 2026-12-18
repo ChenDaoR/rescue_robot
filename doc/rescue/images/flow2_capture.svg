@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="710" viewBox="0 0 960 710" role="img" aria-labelledby="title desc">
+<title id="title">流程二：单摄连续视觉伺服</title><desc id="desc">搜索位开始，通过同一图像反馈锁定与接近目标，居中后分别确认单块、微调或打散，异常停车重试。</desc>
+<defs><marker id="a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8" fill="none" stroke="#38546b"/></marker></defs>
+<rect width="960" height="710" rx="16" fill="#f4f7fb"/>
+<g font-family="sans-serif" text-anchor="middle" fill="#17354e"><text x="480" y="36" font-size="23">流程二 · 一个摄像头，一条连续接近路径</text>
+<g fill="#e2efff" stroke="#5784b8" stroke-width="2">
+<rect x="275" y="58" width="410" height="48" rx="10"/>
+<rect x="275" y="134" width="410" height="60" rx="10"/>
+<rect x="275" y="222" width="410" height="62" rx="10"/>
+<rect x="275" y="312" width="410" height="50" rx="10"/>
+<rect x="40" y="408" width="260" height="85" rx="10"/>
+<rect x="350" y="408" width="260" height="85" rx="10"/>
+<rect x="660" y="408" width="260" height="85" rx="10"/>
+<rect x="40" y="550" width="260" height="60" rx="10"/>
+<rect x="660" y="550" width="260" height="60" rx="10"/>
+</g>
+<g font-size="17"><text x="480" y="89">恢复搜索位 110°，等待动作完成</text>
+<text x="480" y="159">图像目标稳定？有目标直接锁定</text><text x="480" y="183">无目标：后退 → 停稳 → 分步扫描</text>
+<text x="480" y="248">同一目标连续图像伺服 vx / vy</text><text x="480" y="273">保持类别与位置关联；丢失先停车</text>
+<text x="480" y="343">居中、停车 → 读取已标定框口</text>
+<text x="170" y="434">单块适合</text><text x="170" y="461">确认窗口复核</text><text x="170" y="483">确认失败继续判断</text>
+<text x="480" y="434">两块可分离</text><text x="480" y="461">有限步偏移 → 重新确认</text><text x="480" y="483">仍拥挤才允许打散</text>
+<text x="790" y="434">其余情况直接 BumpTarget</text><text x="790" y="461">退开 → 对准 → 降框撞击</text><text x="790" y="483">回搜索位，本轮重试</text>
+<text x="170" y="576">145° 落框 → 邻块避让</text><text x="170" y="599">进入流程三</text>
+<text x="790" y="576">对准反馈不可用超时</text><text x="790" y="599">保留板端策略：仍降框撞击</text>
+</g></g>
+<g fill="none" stroke="#38546b" stroke-width="2" marker-end="url(#a)"><path d="M480 106V134"/><path d="M480 194V222"/><path d="M480 284V312"/><path d="M480 362V382H170V408"/><path d="M480 362V408"/><path d="M480 382H790V408"/><path d="M170 493V550"/><path d="M610 451H660"/><path d="M350 475H315V520H170V550"/><path d="M920 450H943V82H685"/><path d="M790 610V640H18V82H275"/></g>
+<text x="480" y="685" text-anchor="middle" font-family="sans-serif" font-size="15" fill="#725329">合并版 · 尚未实车验收 · 软件落框完成不等于实际套住</text>
+</svg>

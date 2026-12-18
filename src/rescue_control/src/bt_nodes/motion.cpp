@@ -344,4 +344,123 @@ double CmdVelUntilDistance::traveled() const
   return std::hypot(odom.x - start_x_, odom.y - start_y_);
 }
 
+DriveToFieldCenter::DriveToFieldCenter(const std::string& name,
+                                       const BT::NodeConfig& config,
+                                       ros::Publisher* cmd_vel_pub,
+                                       const WorldModel* world)
+  : BT::StatefulActionNode(name, config)
+  , cmd_vel_pub_(cmd_vel_pub)
+  , world_(world)
+{}
+
+BT::PortsList DriveToFieldCenter::providedPorts()
+{
+  return { BT::InputPort<double>("max_speed", 0.25, "translation limit, m/s"),
+           BT::InputPort<double>("pos_tol", 0.05, "center position tolerance, m"),
+           BT::InputPort<double>("timeout", 12.0, "centering timeout, s"),
+           BT::InputPort<double>("odom_timeout", 0.5, "max odometry age, s"),
+           BT::InputPort<double>("map_rotation_deg", 0.0, "extra map rotation, deg") };
+}
+
+BT::NodeStatus DriveToFieldCenter::onStart()
+{
+  double rotation_deg = 0.0;
+  if (!getInput("max_speed", max_speed_) || !getInput("pos_tol", pos_tol_) ||
+      !getInput("timeout", timeout_) || !getInput("odom_timeout", odom_timeout_) ||
+      !getInput("map_rotation_deg", rotation_deg) ||
+      !std::isfinite(max_speed_) || max_speed_ <= 0.0 ||
+      !std::isfinite(pos_tol_) || pos_tol_ <= 0.0 ||
+      !std::isfinite(timeout_) || timeout_ <= 0.0 ||
+      !std::isfinite(odom_timeout_) || odom_timeout_ <= 0.0 ||
+      !std::isfinite(rotation_deg))
+  {
+    return fail("invalid center test parameters");
+  }
+
+  if (!world_->field().known || !world_->hasInitialYaw() ||
+      !world_->odomFresh(odom_timeout_))
+  {
+    return fail("field or fresh odometry unavailable");
+  }
+
+  constexpr double kDegToRad = 0.017453292519943295;
+  const auto goal = fieldCenterInMap(world_->field().spawn_id,
+                                    world_->initialChassisYaw(),
+                                    rotation_deg * kDegToRad);
+  if (!goal)
+  {
+    return fail("could not transform field center");
+  }
+
+  goal_ = *goal;
+  start_time_ = last_log_ = std::chrono::steady_clock::now();
+  ROS_INFO("[DriveToFieldCenter:%s] spawn=%u center_map=(%.3f,%.3f) "
+           "start_map=(%.3f,%.3f) max_speed=%.2f m/s tolerance=%.3f m",
+           name().c_str(), static_cast<unsigned>(world_->field().spawn_id),
+           goal_.x, goal_.y, world_->odom().x, world_->odom().y, max_speed_, pos_tol_);
+  return onRunning();
+}
+
+BT::NodeStatus DriveToFieldCenter::onRunning()
+{
+  if (!world_->odomFresh(odom_timeout_))
+  {
+    return fail("odometry stale while approaching center");
+  }
+
+  const auto& odom = world_->odom();
+  const double ex = goal_.x - odom.x;
+  const double ey = goal_.y - odom.y;
+  const double distance = std::hypot(ex, ey);
+  const double yaw = world_->chassisYaw();
+  if (!std::isfinite(distance) || !std::isfinite(yaw))
+  {
+    return fail("invalid odometry pose");
+  }
+
+  if (distance <= pos_tol_)
+  {
+    cmd_vel_pub_->publish(geometry_msgs::Twist{});
+    ROS_INFO("[DriveToFieldCenter:%s] center reached: map=(%.3f,%.3f) "
+             "error=%.3f m; stopped", name().c_str(), odom.x, odom.y, distance);
+    return BT::NodeStatus::SUCCESS;
+  }
+
+  if (secondsSince(start_time_) >= timeout_)
+  {
+    return fail("center approach timed out");
+  }
+
+  // 按距离减速，地图误差旋转到车体系后再下发速度。
+  constexpr double kPositionGain = 1.5;
+  const double scale = std::min(kPositionGain, max_speed_ / distance);
+  const double c = std::cos(yaw);
+  const double s = std::sin(yaw);
+  geometry_msgs::Twist cmd;
+  cmd.linear.x = scale * (c * ex + s * ey);
+  cmd.linear.y = scale * (-s * ex + c * ey);
+  cmd_vel_pub_->publish(cmd);
+
+  if (secondsSince(last_log_) >= 0.5)
+  {
+    last_log_ = std::chrono::steady_clock::now();
+    ROS_INFO("[DriveToFieldCenter:%s] approaching center: map=(%.3f,%.3f) "
+             "error=%.3f m cmd=(%+.3f,%+.3f,0)",
+             name().c_str(), odom.x, odom.y, distance, cmd.linear.x, cmd.linear.y);
+  }
+  return BT::NodeStatus::RUNNING;
+}
+
+void DriveToFieldCenter::onHalted()
+{
+  cmd_vel_pub_->publish(geometry_msgs::Twist{});
+}
+
+BT::NodeStatus DriveToFieldCenter::fail(const char* reason)
+{
+  cmd_vel_pub_->publish(geometry_msgs::Twist{});
+  ROS_ERROR("[DriveToFieldCenter:%s] %s; stopped", name().c_str(), reason);
+  return BT::NodeStatus::FAILURE;
+}
+
 }  // namespace rescue_control

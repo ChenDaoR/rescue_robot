@@ -1,0 +1,13 @@
+<?xml version="1.0"?>
+<!-- 独立定向撞击测试：会驱动底盘和框，成功后恢复搜索位；仅由负责人实机执行。 -->
+<root BTCPP_format="4" main_tree_to_execute="BumpTargetTest">
+  <BehaviorTree ID="BumpTargetTest">
+    <RunOnce><Sequence>
+      <ServoSet name="test_hold" id="{servo_id}" angle_deg="{scatter_rest_angle_deg}" settle="{capture_hold_settle}"/>
+<BumpTarget name="bump" servo_id="{servo_id}" odom_timeout="{odom_timeout}" angle_deg="{scatter_mid_angle_deg}" servo_settle="{bump_servo_settle}" backoff_distance="{bump_backoff_distance}" backoff_speed="{bump_backoff_speed}" align_tol="{bump_align_tol}" align_timeout="{bump_align_timeout}" bump_distance="{bump_distance}" bump_speed="{bump_speed}" exit_backoff_distance="{bump_exit_backoff}" />
+              
+      <ServoSet name="test_restore" id="{servo_id}" angle_deg="{scatter_rest_angle_deg}" settle="{capture_hold_settle}"/>
+      <LogMessage message="[bump_target_test] complete"/>
+    </Sequence></RunOnce>
+  </BehaviorTree>
+</root>

@@ -120,6 +120,7 @@ add_executable(decision_node
   src/bt_nodes/gate_conditions.cpp
   src/bt_nodes/offset_capture.cpp
   src/bt_nodes/scatter_action.cpp
+  src/bt_nodes/bump_target.cpp
   src/bt_nodes/retry_unless_hard_fail.cpp
   src/bt_nodes/frame_gate_guard.cpp
   src/bt_nodes/post_enclose_turn.cpp
@@ -213,3 +214,15 @@ catkin_install_python(PROGRAMS
   scripts/frame_gate_node.py
   DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
 )
+
+# 主机几何和观测算法验证，不启动 ROS 节点或设备。
+if(CATKIN_ENABLE_TESTING)
+  catkin_add_gtest(test_transport_alignment
+    test/test_transport_alignment.cpp
+    src/decision/field_layout.cpp src/decision/world_model.cpp)
+  if(TARGET test_transport_alignment)
+    set_target_properties(test_transport_alignment PROPERTIES CXX_STANDARD 17)
+    target_link_libraries(test_transport_alignment ${catkin_LIBRARIES})
+    add_dependencies(test_transport_alignment ${${PROJECT_NAME}_EXPORTED_TARGETS})
+  endif()
+endif()

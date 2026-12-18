@@ -135,7 +135,8 @@ BT 节点（22 个，`include|src/rescue_control/bt_nodes/`）：`approach_block
 机构（2 号舵机，`servo_id=2`）：初始化、抬起与搜索 110°，打散、套取和运输 145°，释放前推 135°，安全范围 110°～150°。规则 §4 禁止抓取、禁止把目标放车上 → 语义为贴地推/围。"夹持但贴地推行"是否算抓取尚未向赛事方确认（契约 T-18）。
 
 ### 4.4 文档地图
-- `doc/rescue/`：`rules.md`（规则提炼）、`firmware_interface_contract.md`（22 KB 契约 A/B）、`deployment_guide.md`（端侧适配）、`manual_test_guide.md`（A–G 阶段手测）、`bt_manual_test.md`（97 KB 行为树实车手调：分流程步骤、验收表、现象诊断、参数分组详解）、`sim_task_list.md`、`urdf_adaptation_guide.md`、`referee_system_design.md`、`referee_operator_guide.md`、`images/`（场地与目标物照片）。
+- 现行文档（2026-12-14 起）：`doc/rescue/bt_manual_test.md` 为唯一现行实机操作手册；`doc/rescue/` 另保留 `rules.md`、`firmware_interface_contract.md` 与 `images/`。
+- 归档文档：2026-12-14 起以下说明文档移入 `doc/archive/rescue/` 保留历史内容，不再作为操作依据：`frame_servo.md`、`frame_gate_manual.md`、`flow3_transport_manual.md`、`deployment_guide.md`、`manual_test_guide.md`、`sim_task_list.md`、`urdf_adaptation_guide.md`、`referee_system_design.md`、`referee_operator_guide.md`、`test_records/`。
 - `doc/commu/上位机协议.md` / `上位机协议_v2.md`（v2 为现行，28 KB）。
 - `doc/lidar/`：`HANDOVER.md`（权威接口）、`OPERATION.md`、`README.md`（设计）、`README_VIZ.md`、`INTERFACE_EXTRACTION.md`（本方提取稿）。
 - `doc/btcpp/` 01–07 知识库 + `doc/BTCPP-4.11-文档离线版/` 官方英文原文（33 篇 + 单文件合并版）。
@@ -168,7 +169,7 @@ BT 节点（22 个，`include|src/rescue_control/bt_nodes/`）：`approach_block
 8. **非交互 SSH 丢 ROS 环境**：`.bashrc` 非交互提前 return → 远程命令必须显式 `source`。
 9. **`$(find ...)` 写进命令行**：bash 当作命令替换执行得空串 → 命令行用 `$(rospack find ...)`。
 10. **板卡 `catkin build` 依赖 BT 安装**：`~/opt/btcpp-4.11` 未装时决策目标编译失败。
-11. 新框标定与独立测试见 `doc/rescue/frame_servo.md`。
+11. 新框标定与独立测试见 `doc/archive/rescue/frame_servo.md`。
 12. **板卡插相机重启**：`0bda:5844` 插入瞬间 uptime 归零，疑似供电浪涌 → 用带供电 HUB。
 
 ---

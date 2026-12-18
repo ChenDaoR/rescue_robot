@@ -402,5 +402,5 @@ rosservice call /gazebo/get_model_state "{model_name: test}"
 | `src/rescue_sim/config/robot.yaml` | 参数单一来源 |
 | `src/rescue_sim/urdf/rescue_bot_1_v1/` | 第一版 CAD 资源包 |
 | `doc/rescue/firmware_interface_contract.md` | 接口契约（§5 运动学公式） |
-| `doc/rescue/sim_task_list.md` | 任务列表（T1/T2/T4） |
-| `doc/rescue/urdf_adaptation_guide.md` | 本文档 |
+| `doc/archive/rescue/sim_task_list.md` | 任务列表（T1/T2/T4） |
+| `doc/archive/rescue/urdf_adaptation_guide.md` | 本文档 |

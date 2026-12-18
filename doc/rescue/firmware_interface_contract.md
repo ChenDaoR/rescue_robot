@@ -1,7 +1,7 @@
 # 固件/实机通讯接口约定
 
 > 版本：v0.2-draft ｜ 状态：待固件团队评审 ｜ 维护人：仿真侧 ｜ 更新日期：2026-10-25
-> 配套文档：`doc/rescue/sim_task_list.md`（仿真侧执行计划）
+> 配套文档：`doc/archive/rescue/sim_task_list.md`（仿真侧执行计划）
 
 ## 1. 范围与术语
 

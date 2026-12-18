@@ -9,6 +9,7 @@
 ## 接手工程
 
 - [AGENTS.md](AGENTS.md) 记录编码代理协作规则、板卡操作红线和接口契约。
+- 项目技能 [rescue-full-flow-debug](.agents/skills/rescue-full-flow-debug/SKILL.md) 封装人机全流程联调，可用 `$rescue-full-flow-debug` 指定使用。
 - [PROJECT_MEMORY.md](PROJECT_MEMORY.md) 保存 Claude Desktop / Claude Code 迁移来的工程背景、技术决策和历史排查记录。
 - [doc/README.md](doc/README.md) 是仿真、实机、协议和雷达资料的索引。
 
@@ -40,9 +41,9 @@ roslaunch rescue_sim rescue_world.launch    # 仅静态赛场世界
 ```
 
 仿真裁判、环境动态控制与 rqt 面板的说明见
-[doc/rescue/referee_system_design.md](doc/rescue/referee_system_design.md) 与
-[doc/rescue/referee_operator_guide.md](doc/rescue/referee_operator_guide.md)。
+[doc/archive/rescue/referee_system_design.md](doc/archive/rescue/referee_system_design.md) 与
+[doc/archive/rescue/referee_operator_guide.md](doc/archive/rescue/referee_operator_guide.md)。
 
 ## 板卡操作
 
-板卡上的 launch、YAML 和参数文件以板端为准。编码代理可在板端同步文件、检查环境和编译，节点启动及实车测试由项目负责人手动执行。部署与实车验证流程见 [部署指南](doc/rescue/deployment_guide.md) 和 [行为树实车手调手册](doc/rescue/bt_manual_test.md)。
+板卡上的 launch、YAML 和参数文件以板端为准。编码代理可在板端同步文件、检查环境和编译，节点启动及实车测试默认由项目负责人手动执行；负责人明确授权代理人机联调时，按项目技能启动并监听用户发车，结束调用 `perception stop`。部署与实车验证流程见 [部署指南](doc/archive/rescue/deployment_guide.md) 和 [行为树实车手调手册](doc/rescue/bt_manual_test.md)。

@@ -5,6 +5,7 @@
 
 #include <chrono>
 
+#include <rescue_control/decision/field_layout.h>
 #include <rescue_control/decision/world_model.h>
 
 namespace rescue_control
@@ -78,6 +79,32 @@ private:
   std::chrono::steady_clock::time_point last_log_;
   double start_x_ = 0.0;
   double start_y_ = 0.0;
+};
+
+// 供流程零、一联跑使用。按绝对地图位置收敛到场地中心。
+class DriveToFieldCenter : public BT::StatefulActionNode
+{
+public:
+  DriveToFieldCenter(const std::string& name, const BT::NodeConfig& config,
+                     ros::Publisher* cmd_vel_pub, const WorldModel* world);
+
+  static BT::PortsList providedPorts();
+  BT::NodeStatus onStart() override;
+  BT::NodeStatus onRunning() override;
+  void onHalted() override;
+
+private:
+  BT::NodeStatus fail(const char* reason);
+
+  ros::Publisher* cmd_vel_pub_;
+  const WorldModel* world_;
+  Pose2D goal_;
+  double max_speed_ = 0.25;
+  double pos_tol_ = 0.05;
+  double timeout_ = 12.0;
+  double odom_timeout_ = 0.5;
+  std::chrono::steady_clock::time_point start_time_;
+  std::chrono::steady_clock::time_point last_log_;
 };
 
 }  // namespace rescue_control

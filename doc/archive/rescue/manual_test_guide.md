@@ -1,9 +1,9 @@
 # rescue_control 端侧手工测试指南
 
 > 状态：单摄链路回归参考 ｜ 更新日期：2026-12-13 ｜ 适用：LubanCat-4 V1（RK3588）+ ROS Noetic
-> 相关文档：`doc/rescue/deployment_guide.md`（部署）、`src/rescue_control/README.md`（节点参数）
+> 相关文档：`doc/archive/rescue/deployment_guide.md`（部署）、`src/rescue_control/README.md`（节点参数）
 >
-> 项目负责人已完成当前单摄链路的实车调试和测试，下一步直接进行[行为树适配调试](bt_manual_test.md)。本文供换相机、换模型、重新部署或定位链路故障时回归参考。板端命令由项目负责人手动执行。
+> 项目负责人已完成当前单摄链路的实车调试和测试，下一步直接进行[行为树适配调试](../../rescue/bt_manual_test.md)。本文供换相机、换模型、重新部署或定位链路故障时回归参考。板端命令由项目负责人手动执行。
 
 ## 0. 测试范围与前提
 

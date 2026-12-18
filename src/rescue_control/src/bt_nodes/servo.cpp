@@ -1,5 +1,7 @@
 #include <rescue_control/servo_limits.h>
 #include <rescue_control/bt_nodes/servo.h>
+#include <rescue_control/bt_nodes/select_target.h>
+#include <rescue_control/decision/field_layout.h>
 
 #include <geometry_msgs/Twist.h>
 #include <rescue_control/ServoCommand.h>
@@ -73,6 +75,24 @@ BT::PortsList VisionServoCharge::providedPorts()
                                  "frame angle after scatter, deg"),
            BT::InputPort<double>("scatter_rest_settle", 0.5,
                                  "settle after lifting the frame back, s"),
+           BT::InputPort<int>("scan_class_mask", 1,
+                              "green target class mask during scatter scan"),
+           BT::InputPort<double>("scan_min_conf", 0.5,
+                                 "minimum detection confidence during scan"),
+           BT::InputPort<double>("isolation_radius", 0.3,
+                                 "neighbor radius for isolation score, meters"),
+           BT::InputPort<bool>("impact_turn_west", false,
+                               "after first impact turn to fixed field heading "
+                               "instead of spinning scatter_turn_deg"),
+           BT::InputPort<double>("impact_yaw_world_deg", 180.0,
+                                 "field-frame target yaw (+x east, +y north, "
+                                 "CCW positive), deg"),
+           BT::InputPort<double>("impact_turn_gain", 2.0,
+                                 "yaw-error gain for impact heading turn"),
+           BT::InputPort<double>("impact_turn_tol_deg", 3.0,
+                                 "heading tolerance to finish impact turn, deg"),
+           BT::InputPort<double>("map_rotation_deg", 0.0,
+                                 "field placement rotation calibration, deg"),
            BT::OutputPort<double>("spin_yaw_deg",
                                   "absolute yaw at spin start, deg (999 = none)") };
 }
@@ -95,7 +115,15 @@ BT::NodeStatus VisionServoCharge::onStart()
       !getInput("scatter_turn_dir", scatter_turn_dir_) ||
       !getInput("scatter_turn_timeout", scatter_turn_timeout_) ||
       !getInput("scatter_rest_angle_deg", scatter_rest_angle_deg_) ||
-      !getInput("scatter_rest_settle", scatter_rest_settle_))
+      !getInput("scatter_rest_settle", scatter_rest_settle_) ||
+      !getInput("scan_class_mask", scan_class_mask_) ||
+      !getInput("scan_min_conf", scan_min_conf_) ||
+      !getInput("isolation_radius", isolation_radius_) ||
+      !getInput("impact_turn_west", impact_turn_west_) ||
+      !getInput("impact_yaw_world_deg", impact_yaw_world_deg_) ||
+      !getInput("impact_turn_gain", impact_turn_gain_) ||
+      !getInput("impact_turn_tol_deg", impact_turn_tol_deg_) ||
+      !getInput("map_rotation_deg", map_rotation_deg_))
   {
     ROS_ERROR("[VisionServoCharge:%s] missing input port", name().c_str());
     publishZero();
@@ -113,7 +141,13 @@ BT::NodeStatus VisionServoCharge::onStart()
       !std::isfinite(scatter_turn_wz_) ||
       !std::isfinite(scatter_turn_timeout_) ||
       !std::isfinite(scatter_rest_angle_deg_) ||
-      !std::isfinite(scatter_rest_settle_))
+      !std::isfinite(scatter_rest_settle_) ||
+      !std::isfinite(scan_min_conf_) ||
+      !std::isfinite(isolation_radius_) ||
+      !std::isfinite(impact_yaw_world_deg_) ||
+      !std::isfinite(impact_turn_gain_) ||
+      !std::isfinite(impact_turn_tol_deg_) ||
+      !std::isfinite(map_rotation_deg_))
   {
     ROS_ERROR("[VisionServoCharge:%s] non-finite parameter", name().c_str());
     publishZero();
@@ -215,6 +249,36 @@ BT::NodeStatus VisionServoCharge::onStart()
   {
     scatter_rest_settle_ = 0.5;
   }
+  if (scan_class_mask_ < 0)
+  {
+    ROS_WARN("[VisionServoCharge:%s] invalid scan_class_mask %d, using 1",
+             name().c_str(), scan_class_mask_);
+    scan_class_mask_ = 1;
+  }
+  if (scan_min_conf_ < 0.0 || scan_min_conf_ > 1.0)
+  {
+    ROS_WARN("[VisionServoCharge:%s] invalid scan_min_conf %.2f, using 0.5",
+             name().c_str(), scan_min_conf_);
+    scan_min_conf_ = 0.5;
+  }
+  if (isolation_radius_ <= 0.0)
+  {
+    ROS_WARN("[VisionServoCharge:%s] invalid isolation_radius %.2f, using 0.3",
+             name().c_str(), isolation_radius_);
+    isolation_radius_ = 0.3;
+  }
+  if (impact_turn_gain_ <= 0.0)
+  {
+    ROS_WARN("[VisionServoCharge:%s] invalid impact_turn_gain %.2f, using 2.0",
+             name().c_str(), impact_turn_gain_);
+    impact_turn_gain_ = 2.0;
+  }
+  if (impact_turn_tol_deg_ <= 0.0 || impact_turn_tol_deg_ > 30.0)
+  {
+    ROS_WARN("[VisionServoCharge:%s] invalid impact_turn_tol_deg %.1f, "
+             "using 3.0", name().c_str(), impact_turn_tol_deg_);
+    impact_turn_tol_deg_ = 3.0;
+  }
   yaw_offset_rad_ = yaw_offset_deg * M_PI / 180.0;
 
   // 兜底超时：按巡航速度估算的时间再放宽 1.5 倍，另加转向余量。
@@ -231,10 +295,25 @@ BT::NodeStatus VisionServoCharge::onStart()
            "hold_gain=%.2f hold_max_wz=%.2f rad/s",
            name().c_str(), servo_gain_, servo_max_wz_, yaw_offset_deg,
            blocks_timeout_, range_min_, range_max_, hold_gain_, hold_max_wz_);
-  ROS_INFO("[VisionServoCharge:%s] distance-only arrival; spin %.1f deg "
-           "at %.2f rad/s dir=%d timeout=%.1f s; rest %.1f deg",
-           name().c_str(), scatter_turn_deg_, scatter_turn_wz_,
-           scatter_turn_dir_, scatter_turn_timeout_, scatter_rest_angle_deg_);
+  if (impact_turn_west_)
+  {
+    ROS_INFO("[VisionServoCharge:%s] distance-only arrival; turn to field "
+             "yaw %.1f deg gain=%.2f tol=%.1f deg max_wz=%.2f rad/s "
+             "map_rotation=%.1f deg timeout=%.1f s; rest %.1f deg",
+             name().c_str(), impact_yaw_world_deg_, impact_turn_gain_,
+             impact_turn_tol_deg_, scatter_turn_wz_, map_rotation_deg_,
+             scatter_turn_timeout_, scatter_rest_angle_deg_);
+  }
+  else
+  {
+    ROS_INFO("[VisionServoCharge:%s] distance-only arrival; spin %.1f deg "
+             "at %.2f rad/s dir=%d timeout=%.1f s; rest %.1f deg; scan "
+             "class_mask=0x%02x min_conf=%.2f isolation_radius=%.2f m",
+             name().c_str(), scatter_turn_deg_, scatter_turn_wz_,
+             scatter_turn_dir_, scatter_turn_timeout_,
+             scatter_rest_angle_deg_, scan_class_mask_, scan_min_conf_,
+             isolation_radius_);
+  }
 
   if (world_->odomFresh(odom_timeout_))
   {
@@ -279,9 +358,17 @@ BT::NodeStatus VisionServoCharge::onRunning()
     return BT::NodeStatus::RUNNING;
   }
 
+  if (phase_ == Phase::kImpactTurn)
+  {
+    return runImpactTurn(now);
+  }
   if (phase_ == Phase::kScatterSpin)
   {
     return runScatterSpin(now);
+  }
+  if (phase_ == Phase::kFaceTarget)
+  {
+    return runFaceTarget(now);
   }
   if (phase_ == Phase::kScatterRest)
   {
@@ -306,15 +393,44 @@ BT::NodeStatus VisionServoCharge::onRunning()
 
   if (traveled_m >= distance_)
   {
-    // 到点后不再直接结束：无条件原地自转一周，把中心区的物块扫开，
-    // 然后由 kScatterRest 把框恢复到参数指定的搜索角，交给流程二。
+    // 到点后不再直接结束：首次撞击完成后按配置转向场地固定方向
+    // （默认西向），或沿用旧的相对自转；最后由 kScatterRest 恢复搜索角。
     publishZero();
+    scatter_start_time_ = now;
+    if (impact_turn_west_)
+    {
+      Pose2D start;
+      const uint8_t spawn_id = world_->field().spawn_id;
+      if (!world_->fieldKnown() ||
+          !startWorldPose(static_cast<int>(spawn_id), start) ||
+          !world_->hasInitialYaw())
+      {
+        phase_ = Phase::kDone;
+        ROS_ERROR("[VisionServoCharge:%s] cannot turn to world yaw %.1f deg: "
+                  "field/spawn (%u) or initial yaw unavailable",
+                  name().c_str(), impact_yaw_world_deg_, spawn_id);
+        return BT::NodeStatus::FAILURE;
+      }
+      const double map_rotation_rad = map_rotation_deg_ * M_PI / 180.0;
+      const double map_yaw_world =
+          start.yaw - world_->initialChassisYaw() - map_rotation_rad;
+      impact_target_yaw_map_ = wrapPi(
+          impact_yaw_world_deg_ * M_PI / 180.0 - map_yaw_world);
+      phase_ = Phase::kImpactTurn;
+      ROS_INFO("[VisionServoCharge:%s] distance reached: %.2f m in %.2f s; "
+               "turning to field yaw %.1f deg (map yaw %.1f deg, spawn=%u, "
+               "chassis yaw %.1f deg)", name().c_str(), traveled_m, elapsed,
+               impact_yaw_world_deg_, impact_target_yaw_map_ * 180.0 / M_PI,
+               spawn_id, world_->chassisYaw() * 180.0 / M_PI);
+      return BT::NodeStatus::RUNNING;
+    }
+    resetScanTargets();
     spin_last_yaw_ = world_->odom().yaw;
     spin_accum_rad_ = 0.0;
-    scatter_start_time_ = now;
     phase_ = Phase::kScatterSpin;
     ROS_INFO("[VisionServoCharge:%s] distance reached: %.2f m in %.2f s; "
-             "mandatory spin %.1f deg at %.2f rad/s dir=%d", name().c_str(),
+             "mandatory spin %.1f deg at %.2f rad/s dir=%d while scanning "
+             "isolated green targets", name().c_str(),
              traveled_m, elapsed, scatter_turn_deg_, scatter_turn_wz_,
              scatter_turn_dir_);
     return BT::NodeStatus::RUNNING;
@@ -413,6 +529,60 @@ BT::NodeStatus VisionServoCharge::onRunning()
   return BT::NodeStatus::RUNNING;
 }
 
+BT::NodeStatus VisionServoCharge::runImpactTurn(
+    const std::chrono::steady_clock::time_point& now)
+{
+  if (!world_->odomFresh(odom_timeout_))
+  {
+    publishZero();
+    phase_ = Phase::kDone;
+    ROS_ERROR("[VisionServoCharge:%s] odometry stale during impact turn",
+              name().c_str());
+    return BT::NodeStatus::FAILURE;
+  }
+
+  const double yaw = world_->chassisYaw();
+  const double err = wrapPi(impact_target_yaw_map_ - yaw);
+  const double tol = impact_turn_tol_deg_ * M_PI / 180.0;
+  if (std::fabs(err) <= tol)
+  {
+    publishZero();
+    servo_settle_start_ = now;
+    phase_ = Phase::kScatterRest;
+    sendServo(scatter_rest_angle_deg_);
+    ROS_INFO("[VisionServoCharge:%s] impact turn done: yaw %.1f deg "
+             "(target %.1f deg, err %+.1f deg) in %.2f s; frame -> %.1f deg",
+             name().c_str(), yaw * 180.0 / M_PI,
+             impact_target_yaw_map_ * 180.0 / M_PI, err * 180.0 / M_PI,
+             secondsSince(scatter_start_time_), scatter_rest_angle_deg_);
+    return BT::NodeStatus::RUNNING;
+  }
+
+  if (secondsSince(scatter_start_time_) >= scatter_turn_timeout_)
+  {
+    publishZero();
+    phase_ = Phase::kDone;
+    ROS_ERROR("[VisionServoCharge:%s] impact turn timeout: yaw %.1f deg, "
+              "target %.1f deg, err %+.1f deg", name().c_str(),
+              yaw * 180.0 / M_PI, impact_target_yaw_map_ * 180.0 / M_PI,
+              err * 180.0 / M_PI);
+    return BT::NodeStatus::FAILURE;
+  }
+
+  const double wz = std::clamp(impact_turn_gain_ * err, -scatter_turn_wz_,
+                               scatter_turn_wz_);
+  publish(0.0, 0.0, wz);
+  if (secondsSince(last_log_) >= 0.2)
+  {
+    last_log_ = now;
+    ROS_INFO("[VisionServoCharge:%s] impact turn yaw %.1f -> %.1f deg, "
+             "err %+.1f deg, cmd wz=%.3f", name().c_str(),
+             yaw * 180.0 / M_PI, impact_target_yaw_map_ * 180.0 / M_PI,
+             err * 180.0 / M_PI, wz);
+  }
+  return BT::NodeStatus::RUNNING;
+}
+
 BT::NodeStatus VisionServoCharge::runScatterSpin(
     const std::chrono::steady_clock::time_point& now)
 {
@@ -429,6 +599,7 @@ BT::NodeStatus VisionServoCharge::runScatterSpin(
   // 逐 tick 累加角度增量：整圈旋转不能用 wrapPi 后的单帧差值判断。
   spin_accum_rad_ += wrapPi(odom.yaw - spin_last_yaw_);
   spin_last_yaw_ = odom.yaw;
+  sampleScanTargets();
 
   const double target_rad = scatter_turn_deg_ * M_PI / 180.0;
   const double tol = 2.0 * M_PI / 180.0;
@@ -438,11 +609,29 @@ BT::NodeStatus VisionServoCharge::runScatterSpin(
   if (done)
   {
     publishZero();
+    selectScanTarget();
+    if (scan_best_valid_)
+    {
+      face_target_yaw_map_ =
+          std::atan2(scan_best_y_ - odom.y, scan_best_x_ - odom.x);
+      face_start_time_ = now;
+      last_log_ = now;
+      phase_ = Phase::kFaceTarget;
+      ROS_INFO("[VisionServoCharge:%s] scatter spin done: %.1f deg in %.2f s; "
+               "best green block map=(%.2f, %.2f) neighbors=%d score=%.2f "
+               "conf=%.2f; facing map yaw %.1f deg (chassis %.1f deg)",
+               name().c_str(), spin_accum_rad_ * 180.0 / M_PI,
+               secondsSince(scatter_start_time_), scan_best_x_,
+               scan_best_y_, scan_best_neighbors_, scan_best_score_,
+               scan_best_conf_, face_target_yaw_map_ * 180.0 / M_PI,
+               world_->chassisYaw() * 180.0 / M_PI);
+      return BT::NodeStatus::RUNNING;
+    }
     servo_settle_start_ = now;
     phase_ = Phase::kScatterRest;
     sendServo(scatter_rest_angle_deg_);
     ROS_INFO("[VisionServoCharge:%s] scatter spin done: %.1f deg in %.2f s; "
-             "frame -> %.1f deg", name().c_str(),
+             "no green target found, frame -> %.1f deg", name().c_str(),
              spin_accum_rad_ * 180.0 / M_PI,
              secondsSince(scatter_start_time_), scatter_rest_angle_deg_);
     return BT::NodeStatus::RUNNING;
@@ -470,6 +659,60 @@ BT::NodeStatus VisionServoCharge::runScatterSpin(
   return BT::NodeStatus::RUNNING;
 }
 
+BT::NodeStatus VisionServoCharge::runFaceTarget(
+    const std::chrono::steady_clock::time_point& now)
+{
+  if (!world_->odomFresh(odom_timeout_))
+  {
+    publishZero();
+    phase_ = Phase::kDone;
+    ROS_ERROR("[VisionServoCharge:%s] odometry stale while facing target",
+              name().c_str());
+    return BT::NodeStatus::FAILURE;
+  }
+
+  const double yaw = world_->chassisYaw();
+  const double err = wrapPi(face_target_yaw_map_ - yaw);
+  const double tol = impact_turn_tol_deg_ * M_PI / 180.0;
+  if (std::fabs(err) <= tol)
+  {
+    publishZero();
+    servo_settle_start_ = now;
+    sendServo(scatter_rest_angle_deg_);
+    phase_ = Phase::kScatterRest;
+    ROS_INFO("[VisionServoCharge:%s] face target done: yaw %.1f deg "
+             "(target %.1f deg, err %+.1f deg) in %.2f s; frame -> %.1f deg",
+             name().c_str(), yaw * 180.0 / M_PI,
+             face_target_yaw_map_ * 180.0 / M_PI, err * 180.0 / M_PI,
+             secondsSince(face_start_time_), scatter_rest_angle_deg_);
+    return BT::NodeStatus::RUNNING;
+  }
+
+  if (secondsSince(face_start_time_) >= scatter_turn_timeout_)
+  {
+    publishZero();
+    phase_ = Phase::kDone;
+    ROS_ERROR("[VisionServoCharge:%s] face target timeout: yaw %.1f deg, "
+              "target %.1f deg, err %+.1f deg", name().c_str(),
+              yaw * 180.0 / M_PI, face_target_yaw_map_ * 180.0 / M_PI,
+              err * 180.0 / M_PI);
+    return BT::NodeStatus::FAILURE;
+  }
+
+  const double wz = std::clamp(impact_turn_gain_ * err, -scatter_turn_wz_,
+                               scatter_turn_wz_);
+  publish(0.0, 0.0, wz);
+  if (secondsSince(last_log_) >= 0.2)
+  {
+    last_log_ = now;
+    ROS_INFO("[VisionServoCharge:%s] facing target yaw %.1f -> %.1f deg, "
+             "err %+.1f deg, cmd wz=%.3f", name().c_str(),
+             yaw * 180.0 / M_PI, face_target_yaw_map_ * 180.0 / M_PI,
+             err * 180.0 / M_PI, wz);
+  }
+  return BT::NodeStatus::RUNNING;
+}
+
 BT::NodeStatus VisionServoCharge::runScatterRest(
     const std::chrono::steady_clock::time_point&)
 {
@@ -482,8 +725,18 @@ BT::NodeStatus VisionServoCharge::runScatterRest(
   phase_ = Phase::kDone;
   spin_yaw_deg_ = 999.0;
   setOutput("spin_yaw_deg", spin_yaw_deg_);
-  ROS_INFO("[VisionServoCharge:%s] scatter done: spun %.1f deg, "
-           "frame back to %.1f deg", name().c_str(), scatter_turn_deg_, scatter_rest_angle_deg_);
+  if (impact_turn_west_)
+  {
+    ROS_INFO("[VisionServoCharge:%s] impact turn finished: field yaw %.1f deg, "
+             "frame back to %.1f deg", name().c_str(), impact_yaw_world_deg_,
+             scatter_rest_angle_deg_);
+  }
+  else
+  {
+    ROS_INFO("[VisionServoCharge:%s] scatter done: spun %.1f deg, "
+             "frame back to %.1f deg", name().c_str(), scatter_turn_deg_,
+             scatter_rest_angle_deg_);
+  }
   return BT::NodeStatus::SUCCESS;
 }
 
@@ -500,7 +753,12 @@ void VisionServoCharge::onHalted()
   else if (phase_ != Phase::kDone && phase_ != Phase::kWaitingOdom)
   {
     const char* phase_name =
-        phase_ == Phase::kScatterSpin ? "scatter spin" : "scatter rest";
+        phase_ == Phase::kImpactTurn
+            ? "impact turn"
+            : (phase_ == Phase::kScatterSpin
+                   ? "scatter spin"
+                   : (phase_ == Phase::kFaceTarget ? "face target"
+                                                   : "scatter rest"));
     phase_ = Phase::kDone;
     ROS_WARN("[VisionServoCharge:%s] halted during %s after %.2f s",
              name().c_str(), phase_name, secondsSince(start_time_));
@@ -511,6 +769,83 @@ void VisionServoCharge::onHalted()
     ROS_WARN("[VisionServoCharge:%s] halted while waiting for odometry",
              name().c_str());
   }
+}
+
+void VisionServoCharge::resetScanTargets()
+{
+  scan_last_seq_ = 0;
+  scan_have_seq_ = false;
+  scan_best_valid_ = false;
+  scan_best_x_ = 0.0;
+  scan_best_y_ = 0.0;
+  scan_best_score_ = 0.0;
+  scan_best_conf_ = 0.0;
+  scan_best_neighbors_ = 0;
+}
+
+void VisionServoCharge::sampleScanTargets()
+{
+  if (!world_->odomFresh(odom_timeout_) || !world_->blocksFresh(blocks_timeout_) ||
+      !world_->blocks())
+  {
+    return;
+  }
+  const uint64_t seq = world_->blocksSeq();
+  if (scan_have_seq_ && seq == scan_last_seq_)
+  {
+    return;
+  }
+  scan_last_seq_ = seq;
+  scan_have_seq_ = true;
+
+  // 连续调用 SelectTarget/findBestTarget 的孤立度评分：
+  // 邻居数越少越分散；同孤立度时距离更近、置信度更高者优先。
+  TargetFilter filter;
+  filter.class_mask = scan_class_mask_;
+  filter.min_conf = scan_min_conf_;
+  filter.range_min = range_min_;
+  filter.range_max = range_max_;
+  filter.corridor_deg = 180.0;
+  filter.isolation_radius = isolation_radius_;
+  TargetCandidate best;
+  std::string reason;
+  if (!findBestTarget(*world_, filter, odom_timeout_, blocks_timeout_,
+                      best, reason))
+  {
+    return;
+  }
+  const bool better =
+      !scan_best_valid_ || best.score < scan_best_score_ - 1e-9 ||
+      (std::fabs(best.score - scan_best_score_) <= 1e-9 &&
+       best.confidence > scan_best_conf_);
+  if (!better)
+  {
+    return;
+  }
+  scan_best_valid_ = true;
+  scan_best_x_ = best.map_x;
+  scan_best_y_ = best.map_y;
+  scan_best_score_ = best.score;
+  scan_best_conf_ = best.confidence;
+  scan_best_neighbors_ = best.neighbors;
+  ROS_INFO("[VisionServoCharge:%s] scan candidate improved: class=%d "
+           "map=(%.2f, %.2f) range=%.2f m conf=%.2f neighbors=%d score=%.2f",
+           name().c_str(), best.class_id, best.map_x, best.map_y, best.range,
+           best.confidence, best.neighbors, best.score);
+}
+
+void VisionServoCharge::selectScanTarget()
+{
+  if (!scan_best_valid_)
+  {
+    ROS_INFO("[VisionServoCharge:%s] scan collected 0 green block(s)",
+             name().c_str());
+    return;
+  }
+  ROS_INFO("[VisionServoCharge:%s] scan selected green block map=(%.2f, %.2f) "
+           "neighbors=%d score=%.2f conf=%.2f",
+           name().c_str(), scan_best_x_, scan_best_y_, scan_best_neighbors_,
+           scan_best_score_, scan_best_conf_);
 }
 
 VisionServoCharge::TargetEstimate VisionServoCharge::estimateTarget() const
@@ -598,6 +933,7 @@ void VisionServoCharge::beginRun(
   holding_ = false;
   spin_yaw_deg_ = 999.0;
   setOutput("spin_yaw_deg", spin_yaw_deg_);
+  resetScanTargets();
   phase_ = Phase::kRunning;
 
   ROS_INFO("[VisionServoCharge:%s] start: vx=%.3f m/s distance=%.2f m "

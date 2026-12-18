@@ -14,6 +14,11 @@
         <LogMessage name="test_start"
                     message="[test] SearchForTarget only; make sure the wheels are off the ground"/>
         <SearchForTarget name="search"
+                         required_class="{required_capture_class}"
+                         zone_valid="{zone_valid}"
+                         zone_x_min="{zone_x_min}" zone_x_max="{zone_x_max}"
+                         zone_y_min="{zone_y_min}" zone_y_max="{zone_y_max}"
+                         near_zone_suppress_margin="{near_zone_suppress_margin}"
                          class_mask="{target_class_mask}"
                          min_conf="{target_min_conf}"
                          range_min="{target_range_min}"

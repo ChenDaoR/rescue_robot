@@ -63,6 +63,14 @@
                  scatter_turn_timeout="{scatter_turn_timeout}"
                  scatter_rest_angle_deg="{scatter_rest_angle_deg}"
                  scatter_rest_settle="{scatter_rest_settle}"
+                 spin_scan_class_mask="{spin_scan_class_mask}"
+                 spin_scan_min_conf="{spin_scan_min_conf}"
+                 isolation_radius="{isolation_radius}"
+                 impact_turn_west="{impact_turn_west}"
+                 impact_yaw_world_deg="{impact_yaw_world_deg}"
+                 impact_turn_gain="{impact_turn_gain}"
+                 impact_turn_tol_deg="{impact_turn_tol_deg}"
+                 map_rotation_deg="{flow3_map_rotation_deg}"
                  spin_yaw_deg="{spin_yaw_deg}"/>
 
         <SubTree ID="FirstCaptureBlocks" _autoremap="true"/>
@@ -83,8 +91,7 @@
   <!-- 同名参数沿黑板自动传递；首轮只覆盖首轮特有的条件。 -->
   <BehaviorTree ID="CaptureAndTransport">
     <Sequence>
-      <SubTree ID="CaptureBlocks" _autoremap="true"
-               _skipIf="delivery_push_complete"/>
+      <SubTree ID="CaptureBlocks" _autoremap="true"/>
       <SubTree ID="TransportSafeZone" _autoremap="true"/>
     </Sequence>
   </BehaviorTree>

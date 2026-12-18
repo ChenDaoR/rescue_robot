@@ -56,6 +56,11 @@ private:
   double stop_settle_ = 0.2;
   double forbidden_dwell_ = 0.3;
   double odom_timeout_ = 0.5;
+  double stall_window_ = 1.2;
+  double stall_min_progress_ = 0.015;
+  double stall_pause_ = 0.8;
+  int stall_max_pauses_ = 1;
+  double stall_lateral_tol_ = 0.2;
 
   Phase phase_ = Phase::kWaitingFeedback;
   bool saw_feedback_ = false;
@@ -69,6 +74,14 @@ private:
   // 超过短 dwell 就失败，让外层重新搜索，避免原地等满 timeout_。
   std::chrono::steady_clock::time_point no_target_since_{};
   bool tracking_no_target_ = false;
+  // 视觉误差不收敛（例如物块被车头顶着走）时先停车让目标稳定；
+  // 仍不收敛则交给框口判定，避免持续低速前推。
+  bool stall_tracking_ = false;
+  bool stall_paused_ = false;
+  int stall_pause_count_ = 0;
+  double stall_best_err_v_ = 0.0;
+  std::chrono::steady_clock::time_point stall_start_{};
+  std::chrono::steady_clock::time_point stall_pause_start_{};
 };
 
 }  // namespace rescue_control

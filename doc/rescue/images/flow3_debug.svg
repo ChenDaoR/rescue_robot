@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="550" viewBox="0 0 1040 550" role="img" aria-labelledby="title desc">
+  <title id="title">流程三 · 运输、推进与交接</title>
+  <desc id="desc">流程二完成套取后先预推、规划、对位、释放，沿规划线推进。推进可横移回正、助跑重推或陀螺脱困。推完抬框后退，首轮再回场，后续轮直接搜索。</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+      <path d="M0 0L8 4L0 8Z" fill="#526479"/>
+    </marker>
+    <style>
+      text {font-family: "Noto Sans CJK SC", "Microsoft YaHei", sans-serif; text-anchor: middle; fill: #142942}
+      .label {font-size: 17px; font-weight: 600}
+      .detail {font-size: 14px; fill: #354d66}
+      .normal {fill: #e8f1fc; stroke: #6b98c4}
+      .recover {fill: #fff2df; stroke: #bb8544}
+      .done {fill: #e4f3e9; stroke: #729b7f}
+      .line {fill: none; stroke: #526479; stroke-width: 1.8; marker-end: url(#arrow)}
+      .branch {stroke-dasharray: 5 4}
+    </style>
+  </defs>
+  <rect width="1040" height="550" rx="16" fill="#f7f9fc"/>
+  <text x="520" y="40" font-size="24" font-weight="600">流程三 · 运输、推进与交接</text>
+
+  <g class="normal">
+    <rect x="24" y="74" width="168" height="72" rx="9"/>
+    <rect x="230" y="74" width="168" height="72" rx="9"/>
+    <rect x="436" y="74" width="168" height="72" rx="9"/>
+    <rect x="642" y="74" width="168" height="72" rx="9"/>
+    <rect x="848" y="74" width="168" height="72" rx="9"/>
+    <rect x="848" y="197" width="168" height="74" rx="9"/>
+    <rect x="848" y="324" width="168" height="72" rx="9"/>
+  </g>
+  <g class="label">
+    <text x="108" y="103">流程二套取完成</text><text x="314" y="103">保持框位预推</text>
+    <text x="520" y="103">规划入口与终点</text><text x="726" y="103">入口位置与角度对位</text>
+    <text x="932" y="103">切 135° 并等待</text><text x="932" y="227">沿规划线推进</text>
+    <text x="932" y="354">停稳、抬框、后退</text>
+  </g>
+  <g class="detail">
+    <text x="108" y="128">交接类别、物块数量</text><text x="314" y="128">预推后等待 145°</text>
+    <text x="520" y="128">单块可取一次偏移</text><text x="726" y="128">达标并停车复核</text>
+    <text x="932" y="128">独立对位树在此结束</text><text x="932" y="251">进度和横差均达标</text>
+    <text x="932" y="379">后退停滞可陀螺脱困</text>
+  </g>
+
+  <g class="recover">
+    <rect x="642" y="197" width="168" height="74" rx="9"/>
+    <rect x="436" y="197" width="168" height="74" rx="9"/>
+    <rect x="230" y="197" width="168" height="74" rx="9"/>
+  </g>
+  <g class="label">
+    <text x="726" y="227">横差超限</text><text x="520" y="227">低进度停滞</text><text x="314" y="227">推进无法恢复</text>
+  </g>
+  <g class="detail">
+    <text x="726" y="251">停车横移回正</text><text x="520" y="251">抬框后退重推一次</text><text x="314" y="251">按分支脱困后报失败</text>
+  </g>
+
+  <g class="done">
+    <rect x="642" y="324" width="168" height="72" rx="9"/>
+    <rect x="642" y="451" width="168" height="72" rx="9"/>
+  </g>
+  <rect class="recover" x="335" y="324" width="244" height="72" rx="9"/>
+  <g class="label">
+    <text x="726" y="354">首轮回场</text><text x="726" y="480">流程二搜索</text>
+    <text x="457" y="354">首轮已推完，退出或回场失败</text>
+  </g>
+  <g class="detail">
+    <text x="726" y="379">到中心附近并转向</text><text x="726" y="504">开始下一轮</text>
+    <text x="457" y="379">恢复一次，仍失败则终止</text>
+    <text x="932" y="308">推进完成</text><text x="883" y="475">后续轮</text>
+  </g>
+
+  <g class="line">
+    <path d="M193 110H228"/><path d="M399 110H434"/><path d="M605 110H640"/>
+    <path d="M811 110H846"/><path d="M932 147V195"/><path d="M932 272V322"/>
+    <path d="M847 360H812"/><path d="M726 397V449"/><path d="M932 397V487H812"/>
+  </g>
+  <g class="line branch">
+    <path d="M846 234H812"/><path d="M891 197V172H520V195"/><path d="M874 271V293H314V273"/>
+    <path d="M641 360H581"/>
+  </g>
+</svg>

@@ -33,6 +33,14 @@
                              scatter_turn_timeout="{scatter_turn_timeout}"
                              scatter_rest_angle_deg="{scatter_rest_angle_deg}"
                              scatter_rest_settle="{scatter_rest_settle}"
+                             scan_class_mask="{spin_scan_class_mask}"
+                             scan_min_conf="{spin_scan_min_conf}"
+                             isolation_radius="{isolation_radius}"
+                             impact_turn_west="{impact_turn_west}"
+                             impact_yaw_world_deg="{impact_yaw_world_deg}"
+                             impact_turn_gain="{impact_turn_gain}"
+                             impact_turn_tol_deg="{impact_turn_tol_deg}"
+                             map_rotation_deg="{map_rotation_deg}"
                              spin_yaw_deg="{spin_yaw_deg}"/>
           <LogMessage name="flow1_done" message="[flow1] charge finished"/>
         </Sequence>

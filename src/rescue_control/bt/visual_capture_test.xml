@@ -1,0 +1,13 @@
+<?xml version="1.0"?>
+<!-- 独立连续图像伺服，会驱动车轮，不下发舵机指令。先手动保持搜索位。 -->
+<root BTCPP_format="4" main_tree_to_execute="VisualCaptureTest">
+  <BehaviorTree ID="VisualCaptureTest">
+    <RunOnce><Sequence>
+      <LogMessage message="[visual_capture_test] start; no servo commands"/>
+<FineAlign name="visual_capture" required_class="{required_capture_class}" feedback_timeout="{fine_feedback_timeout}" wait_timeout="{fine_wait_timeout}" timeout="{fine_timeout}" vx_max="{fine_vx_max}" vy_max="{fine_vy_max}" wz_max="{fine_wz_max}" min_confidence="{fine_min_confidence}" stop_settle="{fine_stop_settle}" forbidden_dwell="{fine_forbidden_dwell}" odom_timeout="{odom_timeout}" />
+
+            
+      <LogMessage message="[visual_capture_test] centered; no enclosure"/>
+    </Sequence></RunOnce>
+  </BehaviorTree>
+</root>

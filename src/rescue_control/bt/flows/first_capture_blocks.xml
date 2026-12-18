@@ -3,11 +3,13 @@
 <root BTCPP_format="4">
   <BehaviorTree ID="FirstCaptureBlocks">
     <RunOnce>
-      <RetryUnlessHardFail name="retry_first_round_until_complete" hard_fail="false">
+      <RetryUnlessHardFail name="retry_first_round_until_complete"
+                           hard_fail="false">
         <SubTree ID="CaptureAndTransport" _autoremap="true"
                  target_class_mask="1" required_capture_class="0"
+                 capture_max_targets="1"
                  return_to_center="true"
-                 delivery_push_complete="{first_delivery_push_complete}"/>
+                 delivery_complete="{first_delivery_complete}"/>
       </RetryUnlessHardFail>
     </RunOnce>
   </BehaviorTree>

@@ -20,6 +20,8 @@ double secondsSince(const std::chrono::steady_clock::time_point& t)
 // 目标连续丢失超过这个时间就失败，让外层重新搜索；
 // 避免反馈一直新鲜但 state=no_target 时原地等满 timeout_（默认 15 s）。
 constexpr double kNoTargetDwell = 1.5;  // s
+// 低于该前进/后退建议速度时不参与“误差不收敛”判定。
+constexpr double kStallMinVx = 0.01;  // m/s
 
 }  // namespace
 
@@ -54,7 +56,21 @@ BT::PortsList FineAlign::providedPorts()
                                  "stop and hand over to the frame gate after "
                                  "the center zone is blocked this long, s"),
            BT::InputPort<double>("odom_timeout", 0.5,
-                                 "max accepted odometry age, seconds") };
+                                 "max accepted odometry age, seconds"),
+           BT::InputPort<double>("stall_window", 1.2,
+                                 "directional servo stall window without "
+                                 "err_v progress, seconds"),
+           BT::InputPort<double>("stall_min_progress", 0.015,
+                                 "minimum |err_v| improvement per stall "
+                                 "window, normalized"),
+           BT::InputPort<double>("stall_pause", 0.8,
+                                 "zero-speed pause after a stall before "
+                                 "resuming servo, seconds"),
+           BT::InputPort<int>("stall_max_pauses", 1,
+                              "max stall pauses before handing over to the "
+                              "frame gate"),
+           BT::InputPort<double>("stall_lateral_tol", 0.2,
+                                 "max |err_u| for stall handover, normalized") };
 }
 
 BT::NodeStatus FineAlign::onStart()
@@ -69,7 +85,12 @@ BT::NodeStatus FineAlign::onStart()
       !getInput("required_class", required_class_) ||
       !getInput("stop_settle", stop_settle_) ||
       !getInput("forbidden_dwell", forbidden_dwell_) ||
-      !getInput("odom_timeout", odom_timeout_))
+      !getInput("odom_timeout", odom_timeout_) ||
+      !getInput("stall_window", stall_window_) ||
+      !getInput("stall_min_progress", stall_min_progress_) ||
+      !getInput("stall_pause", stall_pause_) ||
+      !getInput("stall_max_pauses", stall_max_pauses_) ||
+      !getInput("stall_lateral_tol", stall_lateral_tol_))
   {
     ROS_ERROR("[FineAlign:%s] missing input port", name().c_str());
     publishZero();
@@ -81,7 +102,9 @@ BT::NodeStatus FineAlign::onStart()
       !std::isfinite(timeout_) || !std::isfinite(vx_max_) ||
       !std::isfinite(vy_max_) || !std::isfinite(wz_max_) ||
       !std::isfinite(min_confidence_) || !std::isfinite(stop_settle_) ||
-      !std::isfinite(forbidden_dwell_) || !std::isfinite(odom_timeout_))
+      !std::isfinite(forbidden_dwell_) || !std::isfinite(odom_timeout_) ||
+      !std::isfinite(stall_window_) || !std::isfinite(stall_min_progress_) ||
+      !std::isfinite(stall_pause_) || !std::isfinite(stall_lateral_tol_))
   {
     ROS_ERROR("[FineAlign:%s] non-finite parameter", name().c_str());
     publishZero();
@@ -133,6 +156,26 @@ BT::NodeStatus FineAlign::onStart()
   {
     odom_timeout_ = 0.5;
   }
+  if (stall_window_ <= 0.0)
+  {
+    stall_window_ = 1.2;
+  }
+  if (stall_min_progress_ < 0.0)
+  {
+    stall_min_progress_ = 0.0;
+  }
+  if (stall_pause_ < 0.0)
+  {
+    stall_pause_ = 0.0;
+  }
+  if (stall_max_pauses_ < 0)
+  {
+    stall_max_pauses_ = 0;
+  }
+  if (stall_lateral_tol_ < 0.0)
+  {
+    stall_lateral_tol_ = 0.2;
+  }
 
   const auto now = std::chrono::steady_clock::now();
   start_time_ = now;
@@ -141,14 +184,21 @@ BT::NodeStatus FineAlign::onStart()
   saw_feedback_ = false;
   have_forbidden_since_ = false;
   tracking_no_target_ = false;
+  stall_tracking_ = false;
+  stall_paused_ = false;
+  stall_pause_count_ = 0;
+  stall_best_err_v_ = 0.0;
   phase_ = Phase::kWaitingFeedback;
   publishZero();
 
   ROS_INFO("[FineAlign:%s] params: feedback_timeout=%.2f s wait_timeout=%.2f s "
            "timeout=%.1f s clamp vx=%.3f vy=%.3f wz=%.3f min_conf=%.2f "
-           "stop_settle=%.2f s forbidden_dwell=%.2f s", name().c_str(),
+           "stop_settle=%.2f s forbidden_dwell=%.2f s stall=(%.2f s, "
+           "%.3f, pause %.2f s x%d, u<=%.2f)", name().c_str(),
            feedback_timeout_, wait_timeout_, timeout_, vx_max_, vy_max_,
-           wz_max_, min_confidence_, stop_settle_, forbidden_dwell_);
+           wz_max_, min_confidence_, stop_settle_, forbidden_dwell_,
+           stall_window_, stall_min_progress_, stall_pause_,
+           stall_max_pauses_, stall_lateral_tol_);
   return BT::NodeStatus::RUNNING;
 }
 
@@ -251,21 +301,119 @@ BT::NodeStatus FineAlign::onRunning()
       return BT::NodeStatus::RUNNING;
     }
 
-    if (target_matches)
+    if (target_matches && std::isfinite(feedback.confidence) &&
+        feedback.confidence >= min_confidence_ &&
+        std::isfinite(feedback.vx) && std::isfinite(feedback.vy) &&
+        std::isfinite(feedback.wz))
     {
       tracking_no_target_ = false;
       const double vx = std::clamp(feedback.vx, -vx_max_, vx_max_);
       const double vy = std::clamp(feedback.vy, -vy_max_, vy_max_);
       const double wz = std::clamp(feedback.wz, -wz_max_, wz_max_);
-      publish(vx, vy, wz);
 
-      if (secondsSince(last_log_) >= 0.5)
+      if (stall_paused_ && secondsSince(stall_pause_start_) >= stall_pause_)
       {
-        last_log_ = now;
-        ROS_INFO("[FineAlign:%s] state=%s conf=%.2f raw=(%.3f, %.3f, %.3f) "
-                 "cmd=(%.3f, %.3f, %.3f)", name().c_str(),
-                 feedback.state.c_str(), feedback.confidence, feedback.vx,
-                 feedback.vy, feedback.wz, vx, vy, wz);
+        stall_paused_ = false;
+        stall_tracking_ = false;
+        ROS_INFO("[FineAlign:%s] settle pause done (%.2f s), resuming servo",
+                 name().c_str(), stall_pause_);
+      }
+
+      if (stall_paused_)
+      {
+        publishZero();
+        if (secondsSince(last_log_) >= 0.5)
+        {
+          last_log_ = now;
+          ROS_WARN("[FineAlign:%s] settling after visual stall (%.1f/%.1f s) "
+                   "state=%s err_v=%+.3f", name().c_str(),
+                   secondsSince(stall_pause_start_), stall_pause_,
+                   feedback.state.c_str(), feedback.err_v);
+        }
+      }
+      else
+      {
+        bool stalled = false;
+        if (std::fabs(vx) >= kStallMinVx && std::isfinite(feedback.err_v))
+        {
+          const double err_v_abs = std::fabs(feedback.err_v);
+          if (!stall_tracking_)
+          {
+            stall_tracking_ = true;
+            stall_start_ = now;
+            stall_best_err_v_ = err_v_abs;
+          }
+          else if (err_v_abs <= stall_best_err_v_ - stall_min_progress_)
+          {
+            stall_best_err_v_ = err_v_abs;
+            stall_start_ = now;
+          }
+          if (secondsSince(stall_start_) >= stall_window_)
+          {
+            stalled = true;
+          }
+        }
+        else
+        {
+          stall_tracking_ = false;
+        }
+
+        if (stalled)
+        {
+          publishZero();
+          stall_tracking_ = false;
+          if (stall_pause_count_ < stall_max_pauses_)
+          {
+            ++stall_pause_count_;
+            stall_paused_ = true;
+            stall_pause_start_ = now;
+            ROS_WARN("[FineAlign:%s] visual servo stalled at err_v=%+.3f "
+                     "(vx=%.3f) for %.2f s; pausing %.2f s (%d/%d)",
+                     name().c_str(), feedback.err_v, vx,
+                     secondsSince(stall_start_), stall_pause_,
+                     stall_pause_count_, stall_max_pauses_);
+          }
+          else
+          {
+            const bool lateral_ok = std::isfinite(feedback.err_u) &&
+                std::fabs(feedback.err_u) <= stall_lateral_tol_;
+            if (feedback.target_in_frame && lateral_ok)
+            {
+              ROS_WARN("[FineAlign:%s] visual servo still stalled at "
+                       "err_v=%+.3f after %d pause(s); target in frame "
+                       "(err_u=%+.3f), handing over to the frame gate",
+                       name().c_str(), feedback.err_v, stall_pause_count_,
+                       feedback.err_u);
+              if (stop_settle_ <= 0.0)
+              {
+                phase_ = Phase::kDone;
+                return BT::NodeStatus::SUCCESS;
+              }
+              phase_ = Phase::kStopping;
+              stop_start_ = now;
+              return BT::NodeStatus::RUNNING;
+            }
+            phase_ = Phase::kDone;
+            ROS_ERROR("[FineAlign:%s] visual servo stalled at err_v=%+.3f "
+                      "after %d pause(s); target_in_frame=%d err_u=%+.3f "
+                      "outside handover limits", name().c_str(),
+                      feedback.err_v, stall_pause_count_,
+                      feedback.target_in_frame ? 1 : 0, feedback.err_u);
+            return BT::NodeStatus::FAILURE;
+          }
+        }
+        else
+        {
+          publish(vx, vy, wz);
+          if (secondsSince(last_log_) >= 0.5)
+          {
+            last_log_ = now;
+            ROS_INFO("[FineAlign:%s] state=%s conf=%.2f raw=(%.3f, %.3f, %.3f) "
+                     "cmd=(%.3f, %.3f, %.3f)", name().c_str(),
+                     feedback.state.c_str(), feedback.confidence, feedback.vx,
+                     feedback.vy, feedback.wz, vx, vy, wz);
+          }
+        }
       }
     }
     else
