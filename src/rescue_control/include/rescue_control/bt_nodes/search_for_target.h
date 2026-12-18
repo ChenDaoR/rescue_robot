@@ -1,4 +1,5 @@
 #pragma once
+#include <rescue_control/decision/motion_planner.h>
 
 #include <behaviortree_cpp/bt_factory.h>
 #include <ros/ros.h>
@@ -20,7 +21,7 @@ class SearchForTarget : public BT::StatefulActionNode
 {
 public:
   SearchForTarget(const std::string& name, const BT::NodeConfig& config,
-                  ros::Publisher* cmd_vel_pub, ros::Publisher* cmd_pose_pub,
+                  MotionPlanner* motion_planner,
                   WorldModel* world);
 
   static BT::PortsList providedPorts();
@@ -40,6 +41,8 @@ private:
     kEvalScan,
     kFaceTarget,
     kLockTurn,
+    kCoreCheckTurn,
+    kCoreCheckSettle,
     kDone
   };
 
@@ -55,13 +58,17 @@ private:
   bool skipSuppressed() const;
   BT::NodeStatus onTargetConfirmed(
       const std::chrono::steady_clock::time_point& now);
+  void beginBlackCoreCheck(const std::chrono::steady_clock::time_point& now);
+  bool feedbackIsBlackCore() const;
+  bool nonCoreTargetPresent() const;
+  void faceFeedbackTarget(const FineAlignInfo& feedback,
+                          const std::chrono::steady_clock::time_point& now);
   void updateNear(const std::chrono::steady_clock::time_point& now);
   bool nearConfirmed(const std::chrono::steady_clock::time_point& now) const;
   BT::NodeStatus finishSuccess(const std::string& source);
   BT::NodeStatus finishFailure(const std::string& reason, bool hard_fail);
 
-  ros::Publisher* cmd_vel_pub_;
-  ros::Publisher* cmd_pose_pub_;
+  MotionPlanner* motion_planner_;
   WorldModel* world_;
 
   TargetFilter filter_;
@@ -141,6 +148,9 @@ private:
   bool have_lock_info_ = false;
   int locked_class_ = -1;
   double locked_conf_ = 0.0;
+  double core_check_accum_rad_ = 0.0;
+  double core_check_last_yaw_ = 0.0;
+  std::chrono::steady_clock::time_point core_check_start_;
 };
 
 }  // namespace rescue_control

@@ -16,6 +16,7 @@
 ## 工作空间
 
 - `src/rescue_sim` 提供 Gazebo 赛场、裁判系统和 rqt 面板。
+- `src/rescue_planning` 提供固定规则地图、目标禁选及底盘运动轨迹约束。
 - `src/rescue_control` 提供 USB 相机、RKNN 检测、串口桥和行为树决策层。节点、话题和参数见 [控制包 README](src/rescue_control/README.md)。
 - `build/`、`devel/`、`install/`、`logs/` 和 `.catkin_tools/` 由本机 catkin tools 管理，已在 Git 中忽略。
 

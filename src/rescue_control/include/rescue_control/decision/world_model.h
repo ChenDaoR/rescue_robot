@@ -1,6 +1,8 @@
 #pragma once
 
 #include <chrono>
+#include <rescue_planning/rule_map.h>
+#include <rescue_control/decision/field_layout.h>
 #include <cstdint>
 #include <deque>
 #include <string>
@@ -54,6 +56,7 @@ struct FineAlignInfo
   double err_v = 0.0;
   double confidence = 0.0;
   int target_class_id = -1;
+  ros::Time image_stamp;
   std::string state;
   bool received = false;
   std::chrono::steady_clock::time_point last_rx{};
@@ -126,6 +129,9 @@ public:
   // 启动时底盘在 odom_aligned 地图系中的 yaw。
   // odom_aligned 的 +x 就是上电时相机/底盘朝向，因此正常应≈0。
   double initialChassisYaw() const;
+  // 倒车出发时 SLAM 起步车头已相对场地反 180°，场地坐标换算需补 π。
+  void setDepartureReverse(bool reverse) { departure_reverse_ = reverse; }
+  double fieldInitialChassisYaw() const;
 
   // 最新一帧相机系检测。没有收到过时返回空指针。
   const BlockDetectionArrayConstPtr& blocks() const { return blocks_; }
@@ -143,7 +149,18 @@ public:
   uint64_t nearBlocksSeq() const { return near_blocks_seq_; }
 
   // 最近一次近距校准反馈。没有收到过时 received=false。
-  const FineAlignInfo& fineAlign() const { return fine_align_; }
+  FineAlignInfo fineAlign() const;
+  bool targetAllowed(double map_x, double map_y) const;
+  bool detectionAllowed(const BlockDetection& detection) const;
+  void configureRules(const rescue_planning::RuleConfig& config, bool enabled,
+                      double rotation, double hfov, double u_center, double v_center);
+  void configureCamera(double forward, double left, double yaw, double pitch,
+                       double fy, double cx, double cy);
+  Detection2DArray filteredTargets();
+  bool rulesEnabled() const { return rules_enabled_; }
+  bool fieldTransform(Pose2D& spawn, double& alpha) const;
+  rescue_planning::Point toField(double x, double y) const;
+  const rescue_planning::RuleMap& ruleMap() const { return rule_map_; }
   // 最近一次反馈距今不超过 max_age_s 才算可用。
   bool fineAlignFresh(double max_age_s) const;
 
@@ -164,6 +181,7 @@ public:
     skip_target_active_ = true;
     skip_target_x_ = x;
     skip_target_y_ = y;
+    resetEncloseFailCount();
   }
   void clearSkipTarget()
   {
@@ -176,8 +194,28 @@ public:
     resetBumpAttemptCount();
     clearSkipTarget();
   }
+  // 只选到黑色核心时先转 180° 找其他物块；确认找不到后置 1，
+  // 本进程后续不再做该 180° 检查，允许正常框黑色核心。
+  bool blackCoreCheckDone() const { return black_core_check_done_; }
+  void setBlackCoreCheckDone(bool done) { black_core_check_done_ = done; }
+  // 落框后内容检查连续失败次数；达到上限后跳过当前目标换下一个。
+  int encloseFailCount() const { return enclose_fail_count_; }
+  int incrementEncloseFailCount() { return ++enclose_fail_count_; }
+  void resetEncloseFailCount() { enclose_fail_count_ = 0; }
 
 private:
+  rescue_planning::RuleMap rule_map_;
+  bool rules_enabled_ = false;
+  double map_rotation_ = 0.0;
+  bool departure_reverse_ = false;
+  double feedback_hfov_ = 1.505346479;
+  double feedback_u_center_ = 0.5;
+  double feedback_v_center_ = 0.8;
+  const BlockDetection* localizedDetection(const Detection2D& raw,
+                                           const Detection2DArray& frame) const;
+  double camera_forward_ = 0.0, camera_left_ = 0.0, camera_yaw_ = 0.0;
+  double camera_pitch_ = 32.04 * 0.017453292519943295;
+  double camera_fy_ = 634.0, camera_cx_ = 675.0, camera_cy_ = 360.0;
   bool online_ = false;
   uint8_t source_ = 0;
   bool estop_ = false;
@@ -187,6 +225,8 @@ private:
   double initial_yaw_ = 0.0;
   double chassis_yaw_offset_ = 0.0;
   BlockDetectionArrayConstPtr blocks_;
+  Pose2D blocks_pose_;
+  bool blocks_pose_valid_ = false;
   std::chrono::steady_clock::time_point blocks_rx_{};
   uint64_t blocks_seq_ = 0;
   Detection2DArrayConstPtr near_blocks_;
@@ -198,10 +238,13 @@ private:
     std::chrono::steady_clock::time_point received;
   };
   std::deque<RawFrame> raw_frames_;
+  std::deque<RawFrame> filtered_frames_;
   FineAlignInfo fine_align_;
   FrameGateInfo frame_gate_;
   int bump_attempt_count_ = 0;
+  int enclose_fail_count_ = 0;
   bool skip_target_active_ = false;
+  bool black_core_check_done_ = false;
   double skip_target_x_ = 0.0;
   double skip_target_y_ = 0.0;
 };

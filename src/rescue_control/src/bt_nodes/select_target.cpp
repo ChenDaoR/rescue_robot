@@ -74,7 +74,8 @@ bool findBestTarget(const WorldModel& world, const TargetFilter& filter,
     candidate.range = std::hypot(forward, left);
     candidate.bearing_rad = std::atan2(left, forward);
     candidate.confidence = confidence;
-    if (filter.zone_valid && candidate.map_x >= filter.zone_x_min &&
+    if (!world.detectionAllowed(detection)) continue;
+    if (!world.rulesEnabled() && filter.zone_valid && candidate.map_x >= filter.zone_x_min &&
         candidate.map_x <= filter.zone_x_max &&
         candidate.map_y >= filter.zone_y_min &&
         candidate.map_y <= filter.zone_y_max)

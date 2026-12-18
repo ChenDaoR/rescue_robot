@@ -1,5 +1,5 @@
 <?xml version="1.0"?>
-<!-- 首轮只套绿色物资（class_id 0），运输后回到中心区附近。 -->
+<!-- 首轮只套绿色物资（class_id 0），连续打散最多尝试 2 次；运输后回到中心区附近。 -->
 <root BTCPP_format="4">
   <BehaviorTree ID="FirstCaptureBlocks">
     <RunOnce>
@@ -8,6 +8,7 @@
         <SubTree ID="CaptureAndTransport" _autoremap="true"
                  target_class_mask="1" required_capture_class="0"
                  capture_max_targets="1"
+                 bump_max_attempts="2"
                  return_to_center="true"
                  delivery_complete="{first_delivery_complete}"/>
       </RetryUnlessHardFail>

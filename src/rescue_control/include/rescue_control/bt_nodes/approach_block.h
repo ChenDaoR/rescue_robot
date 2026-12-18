@@ -1,4 +1,5 @@
 #pragma once
+#include <rescue_control/decision/motion_planner.h>
 
 #include <behaviortree_cpp/bt_factory.h>
 #include <ros/ros.h>
@@ -18,7 +19,7 @@ class ApproachBlock : public BT::StatefulActionNode
 {
 public:
   ApproachBlock(const std::string& name, const BT::NodeConfig& config,
-                ros::Publisher* cmd_vel_pub, const WorldModel* world);
+                MotionPlanner* motion_planner, const WorldModel* world);
 
   static BT::PortsList providedPorts();
   BT::NodeStatus onStart() override;
@@ -39,7 +40,7 @@ private:
   bool refreshTargetFromDetections(const std::chrono::steady_clock::time_point& now);
   void targetInBody(double& body_x, double& body_y) const;
 
-  ros::Publisher* cmd_vel_pub_;
+  MotionPlanner* motion_planner_;
   const WorldModel* world_;
 
   double target_x_ = 0.0;

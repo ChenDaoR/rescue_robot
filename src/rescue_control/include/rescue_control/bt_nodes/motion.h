@@ -1,4 +1,5 @@
 #pragma once
+#include <rescue_control/decision/motion_planner.h>
 
 #include <behaviortree_cpp/bt_factory.h>
 #include <ros/ros.h>
@@ -17,7 +18,7 @@ class CmdVelFor : public BT::StatefulActionNode
 {
 public:
   CmdVelFor(const std::string& name, const BT::NodeConfig& config,
-            ros::Publisher* cmd_vel_pub);
+            MotionPlanner* motion_planner);
 
   static BT::PortsList providedPorts();
   BT::NodeStatus onStart() override;
@@ -28,7 +29,7 @@ private:
   void publish(double vx, double wz);
   void publishZero();
 
-  ros::Publisher* cmd_vel_pub_;
+  MotionPlanner* motion_planner_;
   double vx_ = 0.0;
   double wz_ = 0.0;
   std::chrono::steady_clock::time_point deadline_;
@@ -44,7 +45,7 @@ class CmdVelUntilDistance : public BT::StatefulActionNode
 {
 public:
   CmdVelUntilDistance(const std::string& name, const BT::NodeConfig& config,
-                      ros::Publisher* cmd_vel_pub, const WorldModel* world);
+                      MotionPlanner* motion_planner, const WorldModel* world);
 
   static BT::PortsList providedPorts();
   BT::NodeStatus onStart() override;
@@ -64,7 +65,7 @@ private:
   void beginRun(const std::chrono::steady_clock::time_point& now);
   double traveled() const;
 
-  ros::Publisher* cmd_vel_pub_;
+  MotionPlanner* motion_planner_;
   const WorldModel* world_;
 
   double vx_ = 0.0;
@@ -86,7 +87,7 @@ class DriveToFieldCenter : public BT::StatefulActionNode
 {
 public:
   DriveToFieldCenter(const std::string& name, const BT::NodeConfig& config,
-                     ros::Publisher* cmd_vel_pub, const WorldModel* world);
+                     MotionPlanner* motion_planner, const WorldModel* world);
 
   static BT::PortsList providedPorts();
   BT::NodeStatus onStart() override;
@@ -96,7 +97,7 @@ public:
 private:
   BT::NodeStatus fail(const char* reason);
 
-  ros::Publisher* cmd_vel_pub_;
+  MotionPlanner* motion_planner_;
   const WorldModel* world_;
   Pose2D goal_;
   double max_speed_ = 0.25;

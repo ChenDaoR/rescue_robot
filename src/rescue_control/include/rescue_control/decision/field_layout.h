@@ -46,6 +46,10 @@ struct SafeZonePlan
 // 1 西北 / 2 东北 / 3 西南 / 4 东南。
 bool startWorldPose(int spawn_id, Pose2D& out);
 
+// 场地系到地图系的旋转角。规划和运输共用此转换。
+double fieldToMapYaw(const Pose2D& spawn, double start_chassis_map_yaw,
+                     double map_rotation_rad);
+
 // 将场地中心换算到以出生点为原点的里程计地图。
 std::optional<Pose2D> fieldCenterInMap(int spawn_id, double start_chassis_map_yaw,
                                      double map_rotation_rad);

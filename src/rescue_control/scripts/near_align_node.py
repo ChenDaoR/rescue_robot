@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """近距校准节点：从共用相机的近端图像区域生成 FineAlignFeedback。
 
-这一分支不依赖相机外参：
+图像伺服本身不依赖相机外参。决策节点运行时，优先接收规划层过滤后的检测框：
 在归一化图像坐标里定义“框内目标区域”，把选中目标框的锚点往区域
 中心调，误差经可配置的 2x2 增益矩阵映射成车体速度建议。
 
@@ -66,7 +66,8 @@ class NearAlignNode(object):
         self.lost_timeout = float(rospy.get_param('~lost_timeout', 0.7))
         self.publish_rate = float(rospy.get_param('~publish_rate', 20.0))
 
-        # 目标选择分数：类别分 × 距离权重（越近权重越高；1.5 m 处权重为 1）。
+        # 类别分 × 距离权重仅保留用于日志和缺少测距时的回退；
+        # 正式选择按：黑色核心最后、前方更近目标优先、同距类别优先级。
         self.range_weight_threshold_m = float(
             rospy.get_param('~range_weight_threshold_m', 1.5))
         self.min_distance_for_weight_m = float(
@@ -74,6 +75,9 @@ class NearAlignNode(object):
         self.score_casualty = float(rospy.get_param('~score_casualty', 15.0))
         self.score_material = float(rospy.get_param('~score_material', 5.0))
         self.score_core = float(rospy.get_param('~score_core', 1.0))
+        # 前方更近目标抢占当前目标时，距离至少小该值才切换，避免抖动。
+        self.closer_switch_margin_m = float(
+            rospy.get_param('~closer_switch_margin_m', 0.10))
         # 与 block_localizer/perception.yaml 的相机模型一致，用于由像素估计距离。
         self.cam_hfov_deg = float(rospy.get_param('~cam_hfov_deg', 86.25))
         self.cam_fy_px = float(rospy.get_param('~cam_fy_px', 634.0))
@@ -87,6 +91,8 @@ class NearAlignNode(object):
         self.lock = threading.Lock()
         self.latest_msg = None
         self.latest_time = None
+        self.planned_msg = None
+        self.planned_time = None
 
         self.tracked = None            # dict(u, v, score, class)
         self.track_miss_since = None
@@ -101,6 +107,9 @@ class NearAlignNode(object):
                                    queue_size=5)
         self.sub = rospy.Subscriber(self.detections_topic, Detection2DArray,
                                     self._on_detections, queue_size=5)
+        self.planned_sub = rospy.Subscriber(
+            '/planning/target_detections', Detection2DArray,
+            self._on_planned_detections, queue_size=1)
         self.mask_sub = rospy.Subscriber(
             self.search_mask_topic, Int32, self._on_search_mask, queue_size=1)
         rospy.on_shutdown(self._on_shutdown)
@@ -143,6 +152,9 @@ class NearAlignNode(object):
             self.score_material = 5.0
         if not math.isfinite(self.score_core) or self.score_core <= 0.0:
             self.score_core = 1.0
+        if not math.isfinite(self.closer_switch_margin_m) or \
+                self.closer_switch_margin_m < 0.0:
+            self.closer_switch_margin_m = 0.10
         if not math.isfinite(self.cam_hfov_deg) or self.cam_hfov_deg <= 1.0 or \
                 self.cam_hfov_deg >= 179.0:
             self.cam_hfov_deg = 86.25
@@ -168,6 +180,11 @@ class NearAlignNode(object):
         with self.lock:
             self.latest_msg = msg
             self.latest_time = time.monotonic()
+
+    def _on_planned_detections(self, msg):
+        with self.lock:
+            self.planned_msg = msg
+            self.planned_time = time.monotonic()
 
     def _candidates(self, msg):
         width = float(msg.image_width)
@@ -269,77 +286,115 @@ class NearAlignNode(object):
         distance_weight = self.range_weight_threshold_m / eff_range
         return score * distance_weight
 
-    def _current_target(self, targets, now):
-        """按类别与距离权重选目标；同级按上一帧锚点关联或离区域中心最近。"""
-        all_targets = targets
-        if self.tracked is not None:
-            tracked_weight = self.tracked.get(
-                'weight',
-                self._target_weight(self.tracked['class'],
-                                    self.tracked.get('range_m', float('inf'))))
-            higher = [c for c in all_targets
-                      if c['class'] != self.tracked['class'] and
-                      c.get('weight', 0.0) > tracked_weight + 0.25]
-            if higher:
-                best = min(
-                    higher,
-                    key=lambda c: (-c.get('weight', 0.0),
-                                   math.hypot(c['u'] - self.u_center,
-                                              c['v'] - self.v_center)))
-                self.tracked = best
-                self.track_miss_since = None
-                rospy.loginfo(
-                    "[near_align] priority switch -> class=%d anchor=(%.3f, "
-                    "%.3f) score=%.2f range=%.2fm weight=%.2f",
-                    best['class'], best['u'], best['v'], best['score'],
-                    best.get('range_m', float('inf')),
-                    best.get('weight', 0.0))
-                return best, None
+    @staticmethod
+    def _range_of(item):
+        try:
+            range_m = float(item.get('range_m', float('inf')))
+        except (TypeError, ValueError):
+            return float('inf')
+        if not math.isfinite(range_m) or range_m <= 0.0:
+            return float('inf')
+        return range_m
 
-            targets = [c for c in all_targets
-                       if c['class'] == self.tracked['class']]
-            if not targets:
-                if self.track_miss_since is None:
-                    self.track_miss_since = now
-                if now - self.track_miss_since <= self.lost_timeout:
-                    return None, 'track_lost'
-                self.tracked = None
+    def _front_rank(self, item):
+        # 前方视野内：非黑色核心优先；越近越优先；同距按类别优先级，再次按中心距离。
+        is_core = 1 if int(item.get('class', -1)) == 2 else 0
+        return (is_core,
+                self._range_of(item),
+                self._class_priority(int(item.get('class', -1))),
+                math.hypot(item['u'] - self.u_center,
+                           item['v'] - self.v_center))
+
+    def _should_preempt(self, current, candidate):
+        if candidate is current:
+            return False
+        cur_core = int(current.get('class', -1)) == 2
+        cand_core = int(candidate.get('class', -1)) == 2
+        if cand_core and not cur_core:
+            return False
+        if cur_core and not cand_core:
+            return True
+        cur_range = self._range_of(current)
+        cand_range = self._range_of(candidate)
+        if math.isfinite(cur_range) and math.isfinite(cand_range):
+            if cand_range < cur_range - self.closer_switch_margin_m:
+                return True
+            if cur_range < cand_range - self.closer_switch_margin_m:
+                return False
+            return self._class_priority(int(candidate['class'])) < \
+                self._class_priority(int(current['class']))
+        cur_weight = current.get('weight', 0.0)
+        cand_weight = candidate.get('weight', 0.0)
+        return cand_weight > cur_weight + 0.25
+
+    def _log_switch(self, best, reason):
+        rospy.loginfo(
+            "[near_align] priority switch -> class=%d anchor=(%.3f, %.3f) "
+            "score=%.2f range=%.2fm weight=%.2f reason=%s",
+            best['class'], best['u'], best['v'], best['score'],
+            self._range_of(best), best.get('weight', 0.0), reason)
+
+    def _current_target(self, targets, now):
+        """优先级：黑色核心最后；前方更近的可框目标优先于远处目标。"""
+        all_targets = targets
+        best_front = min(all_targets, key=self._front_rank)
+        if self.tracked is not None:
+            tracked = self.tracked
+            same_class = [c for c in all_targets
+                          if c['class'] == tracked['class']]
+            assoc = None
+            if same_class:
+                assoc = min(
+                    same_class,
+                    key=lambda c: math.hypot(c['u'] - tracked['u'],
+                                             c['v'] - tracked['v']))
+                dist = math.hypot(assoc['u'] - tracked['u'],
+                                  assoc['v'] - tracked['v'])
+                if dist > self.assoc_gate:
+                    assoc = None
+            if assoc is not None:
+                if best_front is not assoc and self._should_preempt(assoc, best_front):
+                    self.tracked = best_front
+                    self.track_miss_since = None
+                    self._log_switch(best_front, 'closer_front_or_core_last')
+                    return best_front, None
+                self.tracked = assoc
                 self.track_miss_since = None
-                return None, 'track_lost'
-            best = min(targets,
-                       key=lambda c: math.hypot(c['u'] - self.tracked['u'],
-                                                c['v'] - self.tracked['v']))
-            dist = math.hypot(best['u'] - self.tracked['u'],
-                              best['v'] - self.tracked['v'])
-            if dist <= self.assoc_gate:
+                return assoc, None
+
+            tracked_core = int(tracked.get('class', -1)) == 2
+            best_core = int(best_front.get('class', -1)) == 2
+            if not best_core and (tracked_core or
+                                  best_front['class'] != tracked['class']):
+                self.tracked = best_front
                 self.track_miss_since = None
-                self.tracked = best
-                return best, None
+                self._log_switch(best_front, 'front_priority')
+                return best_front, None
             if self.track_miss_since is None:
                 self.track_miss_since = now
             if now - self.track_miss_since <= self.lost_timeout:
                 return None, 'track_lost'
-            # 丢失太久，清掉跟踪，重新选。
+            # 丢失太久，清掉跟踪。同类候选仍在视野但越过关联门限时，
+            # 下一帧立即重选；视野里完全没有同类候选时保持一帧 track_lost。
             self.tracked = None
             self.track_miss_since = None
+            if not same_class:
+                return None, 'track_lost'
 
-        best = min(all_targets,
-                   key=lambda c: (-c.get('weight', 0.0),
-                                  math.hypot(c['u'] - self.u_center,
-                                             c['v'] - self.v_center)))
+        best = best_front
         self.tracked = best
         rospy.loginfo(
             "[near_align] track start: class=%d anchor=(%.3f, %.3f) "
             "score=%.2f priority=%d range=%.2fm weight=%.2f",
             best['class'], best['u'], best['v'], best['score'],
             self._class_priority(best['class']),
-            best.get('range_m', float('inf')), best.get('weight', 0.0))
+            self._range_of(best), best.get('weight', 0.0))
         return best, None
 
     def _publish(self, valid, ready, centered, target_in_frame, vx, vy, wz,
-                 err_u, err_v, confidence, state, frame_id, target_class=-1):
+                 err_u, err_v, confidence, state, frame_id, target_class=-1, image_stamp=None):
         msg = FineAlignFeedback()
-        msg.header.stamp = rospy.Time.now()
+        msg.header.stamp = image_stamp if image_stamp is not None else rospy.Time.now()
         msg.header.frame_id = frame_id
         msg.valid = valid
         msg.ready_to_enclose = ready
@@ -372,8 +427,12 @@ class NearAlignNode(object):
         while not rospy.is_shutdown():
             now = time.monotonic()
             with self.lock:
-                msg = self.latest_msg
-                msg_time = self.latest_time
+                if self.planned_sub.get_num_connections() > 0:
+                    msg = self.planned_msg
+                    msg_time = self.planned_time
+                else:
+                    msg = self.latest_msg
+                    msg_time = self.latest_time
 
             if msg is None:
                 # 检测话题还没来过：不发布，让决策层的 wait_timeout 报错。
@@ -464,7 +523,7 @@ class NearAlignNode(object):
                                not forbidden_in_zone)
             self._publish(True, ready, centered, target_in_frame, vx, vy, wz,
                           e_u, e_v, target['score'], state, msg.header.frame_id,
-                          target['class'])
+                          target['class'], image_stamp=msg.header.stamp)
             self._log(
                 now, state,
                 'anchor=(%.3f, %.3f) err=(%+.3f, %+.3f) count=%d '

@@ -88,7 +88,10 @@
                            stall_min_progress="{fine_stall_min_progress}"
                            stall_pause="{fine_stall_pause}"
                            stall_max_pauses="{fine_stall_max_pauses}"
-                           stall_lateral_tol="{fine_stall_lateral_tol}"/>
+                           stall_lateral_tol="{fine_stall_lateral_tol}"
+                           blocked_backoff_distance="{fine_blocked_backoff_distance}"
+                           blocked_backoff_speed="{fine_blocked_backoff_speed}"
+                           blocked_backoff_timeout="{fine_blocked_backoff_timeout}"/>
 
             <Fallback name="gate_branch">
               <!-- 1. 可套框：短确认窗口后结束本轮循环，外面落框。
@@ -142,7 +145,8 @@
               <!-- 3. 其他情况：定向撞击打散；ForceFailure 保证本轮失败，回到搜索。
                    先退开 -> 借 near_align 的 err_u 原地对准 -> 落框 145° ->
                    直行推出设定距离 -> 退出后退 -> 抬框 110° -> 继续后退直到
-                   框口判定范围内没有物块，本轮失败重来。 -->
+                   框口判定范围内没有物块；发现目标后的第一次撞击，或抬框后
+                   仍检测到物块（没打散），不再查询框口，按固定距离后退后本轮失败重来。 -->
               <ForceFailure name="bump_then_retry">
                 <BumpTarget name="bump"
                             servo_id="{servo_id}"
@@ -161,6 +165,7 @@
                             rest_settle="{bump_rest_settle}"
                             clear_backoff_speed="{bump_clear_backoff_speed}"
                             clear_backoff_max="{bump_clear_backoff_max}"
+                            clear_fixed_backoff="{bump_clear_fixed_backoff}"
                             clear_dwell="{bump_clear_dwell}"
                             max_attempts="{bump_max_attempts}"/>
               </ForceFailure>

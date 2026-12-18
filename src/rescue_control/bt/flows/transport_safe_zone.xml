@@ -4,9 +4,12 @@
 
   启动先检查框口内容：首轮只允许且仅有一个绿色；后续伤员只允许单个、
   物资最多三个且物资与伤员不能混框；危险物直接拒绝。不通过则直接失败
-  退回行为树上一阶段，不额外走车。通过后 145° 先推离块堆 → 原地对准入口 →
-  145° 平移到预推区 → 135° 前推并同步补偿横向偏移，到距或卡住时抬框回常态角 →
-  后退交接，回到流程二继续搜索。
+  退回行为树上一阶段，不额外走车。通过后 145° 先推离块堆；落框后、开启转运前的
+  摆头仅在相机前方目标物外 0.3 m 内还有其他物块时执行（左摆→右摆→回正）→
+  原地对准入口 → 145° 平移到预推区；每轮到对位点、切 135° 前推前不论如何都摆头：
+  左摆到位后沿安全区入口方向前进 0.13 m（计入总前推距离，最终仍停在 0.50 m）→ 右摆 →
+  回正多过冲 15° → 回到中心 → 135° 前推并同步补偿横向偏移 → 抬框回常态角 →
+  后退交接。首轮使用较大摆幅参数，后续轮次使用 normal 参数。
 -->
 <root BTCPP_format="4">
   <BehaviorTree ID="TransportSafeZone">
@@ -28,6 +31,7 @@
                            content_check_min_v="{post_enclose_min_v}"
                            content_check_u_tol="0.35"
                            content_check_detect_timeout="0.3"
+                           enclose_max_attempts="{enclose_max_attempts}"
                            stage_distance="{flow3_stage_distance}"
                            push_distance="{flow3_push_distance}"
                            sub_area_offset="{flow3_sub_area_offset}"
@@ -59,6 +63,18 @@
                            handoff_speed="{flow3_handoff_speed}"
                            handoff_spin_wz="{flow3_handoff_spin_wz}"
                            handoff_settle="{flow3_handoff_settle}"
+                           swing_enable="{chassis_swing_enable}"
+                           swing_amplitude_deg="{chassis_swing_amplitude_deg}"
+                           swing_wz_max="{chassis_swing_wz_max}"
+                           swing_tol_deg="{chassis_swing_tol_deg}"
+                           swing_timeout="{chassis_swing_timeout}"
+                           swing_normal_amplitude_deg="{chassis_swing_normal_amplitude_deg}"
+                           swing_normal_wz_max="{chassis_swing_normal_wz_max}"
+                           swing_normal_tol_deg="{chassis_swing_normal_tol_deg}"
+                           swing_normal_timeout="{chassis_swing_normal_timeout}"
+                           swing_nearby_radius="{flow3_swing_nearby_radius}"
+                           pre_push_swing_advance="{flow3_pre_push_swing_advance}"
+                           pre_push_swing_overshoot_deg="{flow3_pre_push_swing_overshoot_deg}"
                            return_to_center="{return_to_center}"
                            center_return_offset="{flow3_center_return_offset}"
                            delivery_complete="{delivery_complete}"

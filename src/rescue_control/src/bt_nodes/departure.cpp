@@ -26,10 +26,10 @@ double wrapPi(double angle)
 
 DriveStraightYawHold::DriveStraightYawHold(const std::string& name,
                                            const BT::NodeConfig& config,
-                                           ros::Publisher* cmd_vel_pub,
+                                           MotionPlanner* motion_planner,
                                            const WorldModel* world)
   : BT::StatefulActionNode(name, config)
-  , cmd_vel_pub_(cmd_vel_pub)
+  , motion_planner_(motion_planner)
   , world_(world)
 {}
 
@@ -37,6 +37,9 @@ BT::PortsList DriveStraightYawHold::providedPorts()
 {
   return { BT::InputPort<double>("speed", 0.25,
                                  "departure speed, m/s"),
+           BT::InputPort<bool>("reverse", false,
+                               "reverse out of start area, then turn 180 deg "
+                               "at exit"),
            BT::InputPort<double>("distance", 0.7,
                                  "straight-line distance to cross, meters"),
            BT::InputPort<double>("odom_timeout", 0.5,
@@ -71,6 +74,7 @@ BT::NodeStatus DriveStraightYawHold::onStart()
   double stop_threshold_deg = 8.0;
   double exit_tol_deg = 3.0;
   if (!getInput("speed", speed_) ||
+      !getInput("reverse", reverse_) ||
       !getInput("distance", distance_) ||
       !getInput("odom_timeout", odom_timeout_) ||
       !getInput("timeout", timeout_) ||
@@ -196,14 +200,15 @@ BT::NodeStatus DriveStraightYawHold::onStart()
   final_aligned_ = false;
   publishZero();
 
-  ROS_INFO("[DriveStraightYawHold:%s] params: speed=%.3f m/s distance=%.2f m "
-           "kp=%.2f kd=%.2f alpha=%.2f max_wz=%.2f deadband=%.2f deg "
-           "stop_threshold=%.1f deg rotate_max_wz=%.2f settle=%.2f s "
-           "exit_tol=%.1f deg align_timeout=%.1f s timeout=%.1f s",
-           name().c_str(), speed_, distance_, yaw_kp_, yaw_kd_,
-           yaw_rate_alpha_, max_wz_, deadband_deg, stop_threshold_deg,
-           rotate_max_wz_, stop_settle_, exit_tol_deg, align_timeout_,
-           timeout_);
+  ROS_INFO("[DriveStraightYawHold:%s] params: speed=%.3f m/s reverse=%d "
+           "distance=%.2f m kp=%.2f kd=%.2f alpha=%.2f max_wz=%.2f "
+           "deadband=%.2f deg stop_threshold=%.1f deg rotate_max_wz=%.2f "
+           "settle=%.2f s exit_tol=%.1f deg align_timeout=%.1f s "
+           "timeout=%.1f s",
+           name().c_str(), speed_, reverse_ ? 1 : 0, distance_, yaw_kp_,
+           yaw_kd_, yaw_rate_alpha_, max_wz_, deadband_deg,
+           stop_threshold_deg, rotate_max_wz_, stop_settle_, exit_tol_deg,
+           align_timeout_, timeout_);
 
   if (world_->odomFresh(odom_timeout_))
   {
@@ -261,7 +266,8 @@ BT::NodeStatus DriveStraightYawHold::onRunning()
   }
 
   updateYawRate();
-  const double error = yawError();
+  const double error = phase_ == Phase::kFinalAlign ? finalYawError()
+                                                     : yawError();
   const double traveled_m = traveled();
   const double elapsed = secondsSince(start_time_);
 
@@ -343,7 +349,7 @@ BT::NodeStatus DriveStraightYawHold::onRunning()
   {
     case DriveMode::kDrive:
     {
-      vx_cmd = speed_;
+      vx_cmd = driveDirection() * speed_;
       wz_cmd = pdWz(error, max_wz_);
       if (std::fabs(error) <= deadband_rad_ &&
           std::fabs(yaw_rate_) < 0.02)
@@ -442,7 +448,7 @@ void DriveStraightYawHold::publish(double vx, double wz)
   geometry_msgs::Twist msg;
   msg.linear.x = vx;
   msg.angular.z = wz;
-  cmd_vel_pub_->publish(msg);
+  motion_planner_->publish(msg, rescue_planning::MotionMode::Departure);
 }
 
 void DriveStraightYawHold::publishZero()
@@ -469,9 +475,10 @@ void DriveStraightYawHold::beginRun(
   final_aligned_ = false;
 
   ROS_INFO("[DriveStraightYawHold:%s] start: yaw0=%.2f deg pos=(%.2f, %.2f) "
-           "distance=%.2f m speed=%.3f m/s", name().c_str(),
-           start_yaw_ * 180.0 / M_PI, start_x_, start_y_, distance_, speed_);
-  publish(speed_, 0.0);
+           "distance=%.2f m speed=%.3f m/s reverse=%d", name().c_str(),
+           start_yaw_ * 180.0 / M_PI, start_x_, start_y_, distance_, speed_,
+           reverse_ ? 1 : 0);
+  publish(driveDirection() * speed_, 0.0);
 }
 
 void DriveStraightYawHold::updateYawRate()
@@ -501,6 +508,17 @@ void DriveStraightYawHold::updateYawRate()
 double DriveStraightYawHold::yawError() const
 {
   return wrapPi(start_yaw_ - world_->odom().yaw);
+}
+
+double DriveStraightYawHold::finalYawError() const
+{
+  const double target = wrapPi(start_yaw_ + (reverse_ ? M_PI : 0.0));
+  return wrapPi(target - world_->odom().yaw);
+}
+
+double DriveStraightYawHold::driveDirection() const
+{
+  return reverse_ ? -1.0 : 1.0;
 }
 
 double DriveStraightYawHold::traveled() const

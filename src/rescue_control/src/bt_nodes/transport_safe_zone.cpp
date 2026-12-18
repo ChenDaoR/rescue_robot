@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <limits>
 #include <vector>
 
 namespace rescue_control
@@ -33,14 +34,12 @@ double wrapPi(double angle)
 
 TransportToSafeZone::TransportToSafeZone(const std::string& name,
                                          const BT::NodeConfig& config,
-                                         ros::Publisher* cmd_vel_pub,
-                                         ros::Publisher* cmd_pose_pub,
+                                         MotionPlanner* motion_planner,
                                          ros::Publisher* servo_pub,
-                                         const WorldModel* world,
+                                         WorldModel* world,
                                          const TransportPushConfig* push_config)
   : BT::StatefulActionNode(name, config)
-  , cmd_vel_pub_(cmd_vel_pub)
-  , cmd_pose_pub_(cmd_pose_pub)
+  , motion_planner_(motion_planner)
   , servo_pub_(servo_pub)
   , world_(world)
   , push_config_(push_config)
@@ -58,6 +57,9 @@ BT::PortsList TransportToSafeZone::providedPorts()
                               "number of blocks enclosed by the capture frame"),
            BT::InputPort<bool>("content_check_enable", true,
                                "verify enclosed frame content before transport"),
+           BT::InputPort<int>("enclose_max_attempts", 3,
+                              "max failed enclose/content-check attempts before "
+                              "skipping the current target"),
            BT::InputPort<int>("target_class_mask", 13,
                               "allowed block class bitmask for content check"),
            BT::InputPort<double>("content_check_min_score", 0.5,
@@ -81,13 +83,13 @@ BT::PortsList TransportToSafeZone::providedPorts()
            BT::InputPort<double>("stage_distance", 0.38,
                                  "distance from the safe-zone entrance to the "
                                  "staging point, m"),
-           BT::InputPort<double>("push_distance", 0.35,
+           BT::InputPort<double>("push_distance", 0.5,
                                  "forward push distance from the staging point, m"),
            BT::InputPort<double>("sub_area_offset", 0.19,
                                  "absolute distance from the center line, m; class selects side"),
            BT::InputPort<double>("casualty_stage_distance", 0.38,
                                  "staging distance override for casualty, m"),
-           BT::InputPort<double>("casualty_push_distance", 0.35,
+           BT::InputPort<double>("casualty_push_distance", 0.5,
                                  "push distance override for casualty, m"),
            BT::InputPort<double>("casualty_sub_area_offset", 0.19,
                                  "absolute casualty offset from the center line, m"),
@@ -144,6 +146,36 @@ BT::PortsList TransportToSafeZone::providedPorts()
                                  "yaw rate during spinning exit, rad/s"),
            BT::InputPort<double>("handoff_settle", 0.2,
                                  "settle after handoff reverse, s"),
+           BT::InputPort<bool>("swing_enable", true,
+                               "perform chassis left/right swing before "
+                               "transport and before push on every delivery"),
+           BT::InputPort<double>("swing_amplitude_deg", 60.0,
+                                 "first-delivery left/right swing angle, deg"),
+           BT::InputPort<double>("swing_wz_max", 2.0,
+                                 "first-delivery max swing angular speed, rad/s"),
+           BT::InputPort<double>("swing_tol_deg", 1.5,
+                                 "first-delivery swing target tolerance, deg"),
+           BT::InputPort<double>("swing_timeout", 8.0,
+                                 "first-delivery swing timeout, s"),
+           BT::InputPort<double>("swing_normal_amplitude_deg", 30.0,
+                                 "later-delivery left/right swing angle, deg"),
+           BT::InputPort<double>("swing_normal_wz_max", 1.5,
+                                 "later-delivery max swing angular speed, rad/s"),
+           BT::InputPort<double>("swing_normal_tol_deg", 1.5,
+                                 "later-delivery swing target tolerance, deg"),
+           BT::InputPort<double>("swing_normal_timeout", 8.0,
+                                 "later-delivery swing timeout, s"),
+           BT::InputPort<double>("swing_nearby_radius", 0.3,
+                                 "only swing when another front block is within "
+                                 "this radius around the captured target; 0 "
+                                 "disables the check, m"),
+           BT::InputPort<double>("pre_push_swing_advance", 0.13,
+                                 "map-frame advance toward the safe zone after "
+                                 "the pre-push left swing, counted in push "
+                                 "distance, m"),
+           BT::InputPort<double>("pre_push_swing_overshoot_deg", 15.0,
+                                 "pre-push recenter overshoot past center "
+                                 "before returning to center, deg"),
            BT::InputPort<bool>("return_to_center", false,
                                "return toward the field center after handoff"),
            BT::InputPort<double>("center_return_offset", 0.35,
@@ -179,6 +211,7 @@ BT::NodeStatus TransportToSafeZone::onStart()
       !need("target_class", target_class_) ||
       !need("capture_target_count", capture_target_count_) ||
       !need("content_check_enable", content_check_enable_) ||
+      !need("enclose_max_attempts", enclose_max_attempts_) ||
       !need("target_class_mask", target_class_mask_) ||
       !need("content_check_min_score", content_check_min_score_) ||
       !need("content_check_window", content_check_window_) ||
@@ -220,6 +253,18 @@ BT::NodeStatus TransportToSafeZone::onStart()
       !need("handoff_speed", handoff_speed_) ||
       !need("handoff_spin_wz", handoff_spin_wz_) ||
       !need("handoff_settle", handoff_settle_) ||
+      !need("swing_enable", swing_enable_) ||
+      !need("swing_amplitude_deg", swing_amplitude_deg_) ||
+      !need("swing_wz_max", swing_wz_max_) ||
+      !need("swing_tol_deg", swing_tol_deg_) ||
+      !need("swing_timeout", swing_timeout_) ||
+      !need("swing_normal_amplitude_deg", swing_normal_amplitude_deg_) ||
+      !need("swing_normal_wz_max", swing_normal_wz_max_) ||
+      !need("swing_normal_tol_deg", swing_normal_tol_deg_) ||
+      !need("swing_normal_timeout", swing_normal_timeout_) ||
+      !need("swing_nearby_radius", swing_nearby_radius_) ||
+      !need("pre_push_swing_advance", pre_push_swing_advance_) ||
+      !need("pre_push_swing_overshoot_deg", pre_push_swing_overshoot_deg_) ||
       !need("return_to_center", return_to_center_) ||
       !need("center_return_offset", center_return_offset_) ||
       !need("odom_timeout", odom_timeout_) ||
@@ -246,6 +291,13 @@ BT::NodeStatus TransportToSafeZone::onStart()
       std::isfinite(content_check_detect_timeout_) &&
       content_check_detect_timeout_ > 0.0;
 
+  if (enclose_max_attempts_ < 1)
+  {
+    ROS_WARN("[TransportToSafeZone:%s] invalid enclose_max_attempts %d, using 3",
+             name().c_str(), enclose_max_attempts_);
+    enclose_max_attempts_ = 3;
+  }
+
   const bool valid =
       target_class_mask_ >= 0 && content_check_valid &&
       std::isfinite(stage_distance_) && std::isfinite(push_distance_) &&
@@ -267,6 +319,15 @@ BT::NodeStatus TransportToSafeZone::onStart()
       std::isfinite(push_settle_) && std::isfinite(handoff_lift_settle_) &&
       std::isfinite(handoff_distance_) && std::isfinite(handoff_speed_) &&
       std::isfinite(handoff_spin_wz_) && std::isfinite(handoff_settle_) &&
+      std::isfinite(swing_amplitude_deg_) && std::isfinite(swing_wz_max_) &&
+      std::isfinite(swing_tol_deg_) && std::isfinite(swing_timeout_) &&
+      std::isfinite(swing_normal_amplitude_deg_) &&
+      std::isfinite(swing_normal_wz_max_) &&
+      std::isfinite(swing_normal_tol_deg_) &&
+      std::isfinite(swing_normal_timeout_) &&
+      std::isfinite(swing_nearby_radius_) &&
+      std::isfinite(pre_push_swing_advance_) &&
+      std::isfinite(pre_push_swing_overshoot_deg_) &&
       std::isfinite(odom_timeout_) &&
       std::isfinite(timeout_) && stage_distance_ > 0.0 &&
       push_distance_ > 0.0 && std::fabs(sub_area_offset_) <= 0.30 &&
@@ -280,6 +341,12 @@ BT::NodeStatus TransportToSafeZone::onStart()
       push_speed_ > 0.0 && push_timeout_ > 0.0 && push_servo_settle_ >= 0.0 &&
       push_settle_ >= 0.0 && handoff_lift_settle_ >= 0.0 &&
       handoff_distance_ >= 0.0 && handoff_speed_ > 0.0 && handoff_settle_ >= 0.0 &&
+      swing_amplitude_deg_ >= 0.0 && swing_amplitude_deg_ <= 120.0 &&
+      swing_wz_max_ > 0.0 && swing_tol_deg_ > 0.0 && swing_timeout_ > 0.0 &&
+      swing_normal_amplitude_deg_ >= 0.0 &&
+      swing_normal_amplitude_deg_ <= 120.0 && swing_normal_wz_max_ > 0.0 &&
+      swing_normal_tol_deg_ > 0.0 && swing_normal_timeout_ > 0.0 &&
+      swing_nearby_radius_ >= 0.0 && pre_push_swing_advance_ >= 0.0 &&
       odom_timeout_ > 0.0 && timeout_ > 0.0;
 
   const auto& push_config = *push_config_;
@@ -342,6 +409,7 @@ BT::NodeStatus TransportToSafeZone::onStart()
 BT::NodeStatus TransportToSafeZone::beginPrePush(
     const std::chrono::steady_clock::time_point& now)
 {
+  world_->resetEncloseFailCount();
   if (target_class_ == 3)
   {
     stage_distance_ = casualty_stage_distance_;
@@ -356,6 +424,7 @@ BT::NodeStatus TransportToSafeZone::beginPrePush(
   move_y0_ = world_->odom().y;
   yaw0_ = world_->chassisYaw();
   handoff_done_ = false;
+  pre_push_origin_valid_ = false;
   push_target_left_ = 0.0;
   publishZero();
 
@@ -363,7 +432,10 @@ BT::NodeStatus TransportToSafeZone::beginPrePush(
            "push=%.3f m sub=%+.3f m margin=%.2f rot=%.1f deg "
            "(casualty params: stage=%.3f push=%.3f sub=%+.3f); pre-push %.3f m "
            "at %.3f m/s; transport %.3f m/s gain=(%.2f, %.2f) yaw_tol=%.1f "
-           "deg; push %.2f deg at %.3f m/s; lift %.1f deg settle=%.2f s; "
+           "deg; push %.2f deg at %.3f m/s; swing=%d first %.1f deg %.2f rad/s, "
+           "later %.1f deg %.2f rad/s, nearby radius %.2f m, "
+           "pre-push advance %.3f m, recenter overshoot %.1f deg; "
+           "lift %.1f deg settle=%.2f s; "
            "handoff %.3f m at %.3f m/s; timeout=%.1f s",
            name().c_str(), target_class_, stage_distance_,
            push_distance_, sub_area_offset_, zone_margin_, map_rotation_deg_,
@@ -371,6 +443,10 @@ BT::NodeStatus TransportToSafeZone::beginPrePush(
            casualty_sub_area_offset_, pre_push_distance_, pre_push_speed_,
            transport_speed_, transport_pos_gain_, transport_yaw_gain_,
            yaw_tol_deg_, push_angle_deg_, push_speed_,
+           swing_enable_ ? 1 : 0, swing_amplitude_deg_, swing_wz_max_,
+           swing_normal_amplitude_deg_, swing_normal_wz_max_,
+           swing_nearby_radius_, pre_push_swing_advance_,
+           pre_push_swing_overshoot_deg_,
            handoff_lift_angle_deg_, handoff_lift_settle_, handoff_distance_,
            handoff_speed_, timeout_);
   ROS_INFO("[TransportToSafeZone:%s] pre-push from map=(%.3f,%.3f) "
@@ -379,6 +455,100 @@ BT::NodeStatus TransportToSafeZone::beginPrePush(
            pre_push_distance_, pre_push_speed_);
   phase_ = Phase::kPrePush;
   return BT::NodeStatus::RUNNING;
+}
+
+bool TransportToSafeZone::hasNearbyOtherFrontBlock(double radius,
+                                                    bool& fresh) const
+{
+  fresh = false;
+  if (radius <= 0.0)
+  {
+    return true;
+  }
+  if (!world_->blocksFresh(odom_timeout_) || !world_->blocks())
+  {
+    return false;
+  }
+  fresh = true;
+  const auto& detections = world_->blocks()->detections;
+  auto forwardRange = [](const BlockDetection& d) -> double {
+    if (!std::isfinite(d.forward_m) || !std::isfinite(d.left_m) ||
+        !std::isfinite(d.range_m) || d.range_m <= 0.0)
+    {
+      return std::numeric_limits<double>::infinity();
+    }
+    if (d.forward_m <= 0.0)
+    {
+      return std::numeric_limits<double>::infinity();
+    }
+    return d.range_m;
+  };
+
+  int target_index = -1;
+  double target_range = std::numeric_limits<double>::infinity();
+  for (size_t i = 0; i < detections.size(); ++i)
+  {
+    const auto& d = detections[i];
+    if (static_cast<int>(d.class_id) != target_class_)
+    {
+      continue;
+    }
+    const double r = forwardRange(d);
+    if (std::isfinite(r) && r < target_range)
+    {
+      target_range = r;
+      target_index = static_cast<int>(i);
+    }
+  }
+  for (size_t i = 0; i < detections.size(); ++i)
+  {
+    if (static_cast<int>(i) == target_index)
+    {
+      continue;
+    }
+    const double r = forwardRange(detections[i]);
+    if (std::isfinite(r) && r <= radius)
+    {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool TransportToSafeZone::beginSwing(
+    const std::chrono::steady_clock::time_point& now,
+    bool require_nearby)
+{
+  const bool first_round = return_to_center_;
+  const double amp = first_round ? swing_amplitude_deg_
+                                 : swing_normal_amplitude_deg_;
+  if (!swing_enable_ || amp <= 0.0)
+  {
+    return false;
+  }
+  if (require_nearby && swing_nearby_radius_ > 0.0)
+  {
+    bool fresh = false;
+    const bool nearby = hasNearbyOtherFrontBlock(swing_nearby_radius_, fresh);
+    if (!nearby)
+    {
+      ROS_INFO("[TransportToSafeZone:%s] skip %s chassis swing: %s within "
+               "%.2f m in front of target (target_class=%d)",
+               name().c_str(), first_round ? "first" : "later",
+               fresh ? "no other block" : "no fresh front detections",
+               swing_nearby_radius_, target_class_);
+      return false;
+    }
+  }
+  swing_first_round_ = first_round;
+  swing_active_amplitude_deg_ = amp;
+  swing_active_wz_max_ = first_round ? swing_wz_max_ : swing_normal_wz_max_;
+  swing_active_tol_deg_ = first_round ? swing_tol_deg_ : swing_normal_tol_deg_;
+  swing_active_timeout_ = first_round ? swing_timeout_ : swing_normal_timeout_;
+  swing_yaw0_ = wrapPi(world_->chassisYaw());
+  swing_stage_ = 0;
+  phase_start_ = last_log_ = now;
+  return true;
 }
 
 BT::NodeStatus TransportToSafeZone::onRunning()
@@ -428,7 +598,7 @@ BT::NodeStatus TransportToSafeZone::onRunning()
         const bool evaluated = evaluateContentFrame(good, reason);
         if (evaluated && !good)
         {
-          return fail(reason);
+          return failContentCheck(reason);
         }
         if (evaluated && good)
         {
@@ -448,9 +618,10 @@ BT::NodeStatus TransportToSafeZone::onRunning()
 
       if (verify_good_hits_ < content_check_min_hits_)
       {
-        return fail("content check: no valid target in frame (hits=" +
-                    std::to_string(verify_good_hits_) + "/" +
-                    std::to_string(content_check_min_hits_) + ")");
+        return failContentCheck(
+            "content check: no valid target in frame (hits=" +
+            std::to_string(verify_good_hits_) + "/" +
+            std::to_string(content_check_min_hits_) + ")");
       }
 
       ROS_INFO("[TransportToSafeZone:%s] content check passed: hits=%d/%d; "
@@ -470,6 +641,16 @@ BT::NodeStatus TransportToSafeZone::onRunning()
       if (moved >= pre_push_distance_)
       {
         publishZero();
+        if (beginSwing(now, true))
+        {
+          phase_ = Phase::kPreTransportSwing;
+          ROS_INFO("[TransportToSafeZone:%s] pre-push done: %.3f / %.3f m; "
+                   "%s delivery chassis swing %.1f deg before transport",
+                   name().c_str(), moved, pre_push_distance_,
+                   swing_first_round_ ? "first" : "later",
+                   swing_active_amplitude_deg_);
+          return BT::NodeStatus::RUNNING;
+        }
         sendServo(transport_angle_deg_);
         phase_start_ = now;
         phase_ = Phase::kTransportSettle;
@@ -488,6 +669,63 @@ BT::NodeStatus TransportToSafeZone::onRunning()
         last_log_ = now;
         ROS_INFO("[TransportToSafeZone:%s] pre-pushing %.3f / %.3f m",
                  name().c_str(), moved, pre_push_distance_);
+      }
+      return BT::NodeStatus::RUNNING;
+    }
+
+    case Phase::kPreTransportSwing:
+    {
+      const auto finishSwing = [&]() {
+        publishZero();
+        sendServo(transport_angle_deg_);
+        phase_start_ = now;
+        phase_ = Phase::kTransportSettle;
+        ROS_INFO("[TransportToSafeZone:%s] pre-transport swing done; "
+                 "frame -> %.1f deg", name().c_str(), transport_angle_deg_);
+      };
+      if (!world_->odomFresh(odom_timeout_))
+      {
+        ROS_WARN("[TransportToSafeZone:%s] odometry stale during "
+                 "pre-transport swing; continue transport", name().c_str());
+        finishSwing();
+        return BT::NodeStatus::RUNNING;
+      }
+      if (secondsSince(phase_start_) >= swing_active_timeout_)
+      {
+        ROS_WARN("[TransportToSafeZone:%s] pre-transport swing timeout after "
+                 "%.2f s; continue transport", name().c_str(),
+                 secondsSince(phase_start_));
+        finishSwing();
+        return BT::NodeStatus::RUNNING;
+      }
+      const double amp = swing_active_amplitude_deg_ * kDegToRad;
+      // 左摆 → 右摆 → 回正；后续转运转向会再次对准入口。
+      const double delta = swing_stage_ == 0 ? amp : (swing_stage_ == 1 ? -amp : 0.0);
+      const double target = wrapPi(swing_yaw0_ + delta);
+      const double err = wrapPi(target - world_->chassisYaw());
+      if (std::fabs(err) <= swing_active_tol_deg_ * kDegToRad)
+      {
+        ++swing_stage_;
+        if (swing_stage_ >= 3)
+        {
+          const double elapsed = secondsSince(phase_start_);
+          finishSwing();
+          ROS_INFO("[TransportToSafeZone:%s] pre-transport swing complete in "
+                   "%.2f s", name().c_str(), elapsed);
+        }
+        return BT::NodeStatus::RUNNING;
+      }
+      const double wz = std::clamp(2.5 * err,
+                                   -swing_active_wz_max_, swing_active_wz_max_);
+      publish(0.0, 0.0, wz);
+      if (secondsSince(last_log_) >= 0.3)
+      {
+        last_log_ = now;
+        ROS_INFO("[TransportToSafeZone:%s] pre-transport swing stage=%d "
+                 "yaw=%.1f target=%.1f err=%+.1f deg cmd wz=%+.3f",
+                 name().c_str(), swing_stage_,
+                 world_->chassisYaw() / kDegToRad, target / kDegToRad,
+                 err / kDegToRad, wz);
       }
       return BT::NodeStatus::RUNNING;
     }
@@ -512,7 +750,7 @@ BT::NodeStatus TransportToSafeZone::onRunning()
       {
         return fail("initial odometry yaw unavailable");
       }
-      const double start_chassis_map_yaw = world_->initialChassisYaw();
+      const double start_chassis_map_yaw = world_->fieldInitialChassisYaw();
       const auto center_return_offset = return_to_center_
           ? std::make_optional(center_return_offset_) : std::nullopt;
       plan_ = planSafeZoneRoute(field.spawn_id, field.safe_zone,
@@ -659,6 +897,7 @@ BT::NodeStatus TransportToSafeZone::onRunning()
       const double vx = speed * ex_b / dist;
       const double vy = speed * ey_b / dist;
       publish(vx, vy, 0.0);
+      if (motion_planner_->lastBlocked()) return fail("planning blocked translation");
       if (secondsSince(last_log_) >= 0.3)
       {
         last_log_ = now;
@@ -678,21 +917,16 @@ BT::NodeStatus TransportToSafeZone::onRunning()
       publishZero();
       if (secondsSince(phase_start_) >= pose_settle_)
       {
-        if (!alignment_only_)
+        if (beginSwing(now, false))
         {
-          const auto block_left = measurePushOffset();
-          push_target_left_ = -block_left.value_or(0.0) * push_config_->lateral_scale;
-          ROS_INFO("[TransportToSafeZone:%s] push offset: measured=%d block_left=%+.3f m "
-                   "scale=%.2f target_left=%+.3f m",
-                   name().c_str(), block_left.has_value(), block_left.value_or(0.0),
-                   push_config_->lateral_scale, push_target_left_);
+          phase_ = Phase::kPrePushSwing;
+          ROS_INFO("[TransportToSafeZone:%s] staging settled; %s delivery "
+                   "chassis swing %.1f deg before push", name().c_str(),
+                   swing_first_round_ ? "first" : "later",
+                   swing_active_amplitude_deg_);
+          return BT::NodeStatus::RUNNING;
         }
-        sendServo(push_angle_deg_);
-        phase_start_ = now;
-        phase_ = Phase::kPushArm;
-        ROS_INFO("[TransportToSafeZone:%s] frame -> %.1f deg; waiting %.2f s "
-                 "before fixed-distance push", name().c_str(), push_angle_deg_,
-                 push_servo_settle_);
+        return beginPushArm(now);
       }
       return BT::NodeStatus::RUNNING;
 
@@ -782,6 +1016,7 @@ BT::NodeStatus TransportToSafeZone::onRunning()
         vy = s * push_speed_ + c * left_speed;
       }
       publish(vx, vy, wz);
+      if (motion_planner_->lastBlocked()) return fail("planning blocked push");
       if (secondsSince(last_log_) >= 0.3)
       {
         last_log_ = now;
@@ -810,6 +1045,135 @@ BT::NodeStatus TransportToSafeZone::onRunning()
                  handoff_lift_settle_);
       }
       return BT::NodeStatus::RUNNING;
+
+    case Phase::kPrePushAdvance:
+    {
+      if (!world_->odomFresh(odom_timeout_))
+      {
+        ROS_WARN("[TransportToSafeZone:%s] odometry stale during pre-push "
+                 "swing advance; continue to push arm", name().c_str());
+        publishZero();
+        return beginPushArm(now);
+      }
+      if (secondsSince(phase_start_) >= swing_active_timeout_)
+      {
+        ROS_WARN("[TransportToSafeZone:%s] pre-push swing advance timeout after "
+                 "%.2f s; continue to push arm", name().c_str(),
+                 secondsSince(phase_start_));
+        publishZero();
+        return beginPushArm(now);
+      }
+      const auto& odom = world_->odom();
+      const double forward_x = std::cos(plan_.entry_yaw_map);
+      const double forward_y = std::sin(plan_.entry_yaw_map);
+      const double moved =
+          (odom.x - pre_push_origin_x_) * forward_x +
+          (odom.y - pre_push_origin_y_) * forward_y;
+      if (moved >= pre_push_swing_advance_)
+      {
+        publishZero();
+        phase_start_ = now;
+        phase_ = Phase::kPrePushSwing;
+        ROS_INFO("[TransportToSafeZone:%s] pre-push swing advance done: "
+                 "%.3f / %.3f m toward entry yaw %.1f deg; continue right swing",
+                 name().c_str(), moved, pre_push_swing_advance_,
+                 plan_.entry_yaw_map / kDegToRad);
+        return BT::NodeStatus::RUNNING;
+      }
+      // 车体左摆后沿安全区入口方向（地图系）平移，而不是沿当前机体前向。
+      const double yaw = world_->chassisYaw();
+      const double c = std::cos(yaw);
+      const double sn = std::sin(yaw);
+      const double vx_w = pre_push_speed_ * forward_x;
+      const double vy_w = pre_push_speed_ * forward_y;
+      const double vx = c * vx_w + sn * vy_w;
+      const double vy = -sn * vx_w + c * vy_w;
+      publish(vx, vy, 0.0);
+      if (motion_planner_->lastBlocked())
+        return fail("planning blocked pre-push swing advance");
+      if (secondsSince(last_log_) >= 0.3)
+      {
+        last_log_ = now;
+        ROS_INFO("[TransportToSafeZone:%s] pre-push swing advance %.3f / %.3f m "
+                 "map_dir=(%+.2f,%+.2f) chassis_yaw=%.1f deg cmd_chassis=(%+.3f,%+.3f,0)",
+                 name().c_str(), moved, pre_push_swing_advance_, forward_x,
+                 forward_y, yaw / kDegToRad, vx, vy);
+      }
+      return BT::NodeStatus::RUNNING;
+    }
+
+    case Phase::kPrePushSwing:
+    {
+      auto finishSwing = [&]() {
+        publishZero();
+        return beginPushArm(now);
+      };
+      if (!world_->odomFresh(odom_timeout_))
+      {
+        ROS_WARN("[TransportToSafeZone:%s] odometry stale during pre-push "
+                 "swing; continue to push arm", name().c_str());
+        return finishSwing();
+      }
+      if (secondsSince(phase_start_) >= swing_active_timeout_)
+      {
+        ROS_WARN("[TransportToSafeZone:%s] pre-push swing timeout after %.2f s; "
+                 "continue to push arm", name().c_str(),
+                 secondsSince(phase_start_));
+        return finishSwing();
+      }
+      const double amp = swing_active_amplitude_deg_ * kDegToRad;
+      // 左摆 → 右摆 → 回正并多过冲设定角度 → 回正；前推航向闭环继续修正。
+      const double overshoot = pre_push_swing_overshoot_deg_ * kDegToRad;
+      const double delta =
+          swing_stage_ == 0 ? amp
+                            : (swing_stage_ == 1
+                                   ? -amp
+                                   : (swing_stage_ == 2 ? overshoot : 0.0));
+      const double target = wrapPi(swing_yaw0_ + delta);
+      const double err = wrapPi(target - world_->chassisYaw());
+      if (std::fabs(err) <= swing_active_tol_deg_ * kDegToRad)
+      {
+        if (swing_stage_ == 0 && !alignment_only_ &&
+            pre_push_swing_advance_ > 0.0)
+        {
+          const auto& odom = world_->odom();
+          ++swing_stage_;
+          pre_push_origin_x_ = odom.x;
+          pre_push_origin_y_ = odom.y;
+          pre_push_origin_valid_ = true;
+          publishZero();
+          phase_start_ = now;
+          phase_ = Phase::kPrePushAdvance;
+          ROS_INFO("[TransportToSafeZone:%s] pre-push swing left reached at "
+                   "map=(%.3f,%.3f); advance %.3f m toward entry yaw %.1f deg "
+                   "before right swing", name().c_str(), odom.x, odom.y,
+                   pre_push_swing_advance_, plan_.entry_yaw_map / kDegToRad);
+          return BT::NodeStatus::RUNNING;
+        }
+        ++swing_stage_;
+        if (swing_stage_ >= 4)
+        {
+          ROS_INFO("[TransportToSafeZone:%s] pre-push swing complete in "
+                   "%.2f s; prepare frame lift and push", name().c_str(),
+                   secondsSince(phase_start_));
+          return finishSwing();
+        }
+        return BT::NodeStatus::RUNNING;
+      }
+      const double wz = std::clamp(2.5 * err,
+                                   -swing_active_wz_max_, swing_active_wz_max_);
+      publish(0.0, 0.0, wz);
+      if (secondsSince(last_log_) >= 0.3)
+      {
+        last_log_ = now;
+        ROS_INFO("[TransportToSafeZone:%s] pre-push swing stage=%d "
+                 "yaw=%.1f target=%.1f err=%+.1f deg cmd wz=%+.3f",
+                 name().c_str(), swing_stage_,
+                 world_->chassisYaw() / kDegToRad, target / kDegToRad,
+                 err / kDegToRad, wz);
+      }
+      return BT::NodeStatus::RUNNING;
+    }
 
     case Phase::kHandoffLift:
       publishZero();
@@ -881,7 +1245,8 @@ BT::NodeStatus TransportToSafeZone::onRunning()
       cmd.vy_w = static_cast<float>(handoff_speed_ * handoff_out_y_);
       cmd.yaw = static_cast<float>(world_->chassisYaw());
       cmd.wz = static_cast<float>(handoff_spin_wz_);
-      cmd_pose_pub_->publish(cmd);
+      if (!motion_planner_->publish(cmd, rescue_planning::MotionMode::Retreat))
+        return fail("planning blocked handoff");
       if (secondsSince(last_log_) >= 0.3)
       {
         last_log_ = now;
@@ -929,7 +1294,8 @@ void TransportToSafeZone::publish(double vx, double vy, double wz)
   msg.linear.x = vx;
   msg.linear.y = vy;
   msg.angular.z = wz;
-  cmd_vel_pub_->publish(msg);
+  motion_planner_->publish(msg, phase_ == Phase::kPush ?
+      rescue_planning::MotionMode::Push : rescue_planning::MotionMode::Normal);
 }
 
 void TransportToSafeZone::publishZero()
@@ -1170,6 +1536,27 @@ std::optional<double> TransportToSafeZone::measurePushOffset() const
   return result;
 }
 
+BT::NodeStatus TransportToSafeZone::beginPushArm(
+    const std::chrono::steady_clock::time_point& now)
+{
+  if (!alignment_only_)
+  {
+    const auto block_left = measurePushOffset();
+    push_target_left_ = -block_left.value_or(0.0) * push_config_->lateral_scale;
+    ROS_INFO("[TransportToSafeZone:%s] push offset: measured=%d block_left=%+.3f m "
+             "scale=%.2f target_left=%+.3f m",
+             name().c_str(), block_left.has_value(), block_left.value_or(0.0),
+             push_config_->lateral_scale, push_target_left_);
+  }
+  sendServo(push_angle_deg_);
+  phase_start_ = now;
+  phase_ = Phase::kPushArm;
+  ROS_INFO("[TransportToSafeZone:%s] frame -> %.1f deg; waiting %.2f s "
+           "before fixed-distance push", name().c_str(), push_angle_deg_,
+           push_servo_settle_);
+  return BT::NodeStatus::RUNNING;
+}
+
 BT::NodeStatus TransportToSafeZone::beginPush()
 {
   const auto now = std::chrono::steady_clock::now();
@@ -1177,17 +1564,66 @@ BT::NodeStatus TransportToSafeZone::beginPush()
   {
     return fail("odometry stale before push");
   }
-  push_x0_ = push_stall_x_ = world_->odom().x;
-  push_y0_ = push_stall_y_ = world_->odom().y;
+  const auto& odom = world_->odom();
+  if (pre_push_origin_valid_)
+  {
+    push_x0_ = pre_push_origin_x_;
+    push_y0_ = pre_push_origin_y_;
+  }
+  else
+  {
+    push_x0_ = odom.x;
+    push_y0_ = odom.y;
+  }
+  push_stall_x_ = push_stall_y_ = odom.x;
   push_start_ = push_stall_start_ = now;
   phase_ = Phase::kPush;
+  const double pre_advance =
+      (odom.x - push_x0_) * std::cos(plan_.entry_yaw_map) +
+      (odom.y - push_y0_) * std::sin(plan_.entry_yaw_map);
   ROS_INFO("[TransportToSafeZone:%s] push start: actual_map=(%.3f,%.3f) "
            "stage_map=(%.3f,%.3f) entry_yaw=%+.2f deg distance=%.3f m "
-           "target_left=%+.3f m speed=%.3f m/s stall=(%.2f s,%.3f m)",
-           name().c_str(), push_x0_, push_y0_, plan_.stage.x, plan_.stage.y,
-           plan_.entry_yaw_map / kDegToRad, push_distance_, push_target_left_, push_speed_,
-           push_config_->stall_window, push_config_->stall_min_displacement);
+           "pre_advance=%+.3f m included; target_left=%+.3f m speed=%.3f m/s "
+           "stall=(%.2f s,%.3f m)",
+           name().c_str(), odom.x, odom.y, plan_.stage.x, plan_.stage.y,
+           plan_.entry_yaw_map / kDegToRad, push_distance_, pre_advance,
+           push_target_left_, push_speed_, push_config_->stall_window,
+           push_config_->stall_min_displacement);
   return BT::NodeStatus::RUNNING;
+}
+
+BT::NodeStatus TransportToSafeZone::failContentCheck(
+    const std::string& reason)
+{
+  if (world_->odomFresh(odom_timeout_))
+  {
+    const OdomInfo& odom = world_->odom();
+    const double yaw = world_->chassisYaw();
+    const int attempts = world_->incrementEncloseFailCount();
+    if (attempts >= enclose_max_attempts_)
+    {
+      constexpr double kSkipAhead = 0.45;
+      world_->setSkipTarget(odom.x + kSkipAhead * std::cos(yaw),
+                            odom.y + kSkipAhead * std::sin(yaw));
+      ROS_WARN("[TransportToSafeZone:%s] %s; enclose failed %d/%d times; "
+               "skip current target near (%.2f, %.2f) and search next",
+               name().c_str(), reason.c_str(), attempts,
+               enclose_max_attempts_, world_->skipTargetX(),
+               world_->skipTargetY());
+    }
+    else
+    {
+      ROS_WARN("[TransportToSafeZone:%s] %s; enclose failed %d/%d times",
+               name().c_str(), reason.c_str(), attempts,
+               enclose_max_attempts_);
+    }
+  }
+  else
+  {
+    ROS_WARN("[TransportToSafeZone:%s] %s; enclose failed but odometry stale, "
+             "cannot record skip point", name().c_str(), reason.c_str());
+  }
+  return fail(reason);
 }
 
 BT::NodeStatus TransportToSafeZone::fail(const std::string& reason)

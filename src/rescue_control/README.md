@@ -7,6 +7,16 @@
 > 部署到实机端侧上位机前的适配事项（设备命名、权限、标定、TF、`use_sim_time`、守护进程等）见归档文档 [`doc/archive/rescue/deployment_guide.md`](../../doc/archive/rescue/deployment_guide.md)。
 > 后续换相机、换模型或定位感知故障时，参考归档的[单摄链路回归指南](../../doc/archive/rescue/manual_test_guide.md)。
 
+## 规则地图与规划层
+
+主机新增 `rescue_planning` 功能包，负责场地固定规则几何及短时轨迹约束。决策节点通过同进程 `MotionPlanner` 统一下发 `/decision/cmd_vel` 和 `/decision/cmd_pose`，原有舵机话题继续由行为树发布。
+
+- `/planning/rule_map` 为普通任务的膨胀规则地图（OccupancyGrid，锁存）。
+- `/planning/status` 为 RUNNING、LIMITED 或 BLOCKED（String）。
+- `/planning/target_detections` 为允许近距视觉选择的原始检测框。
+
+当前板端默认 planning_enabled=false，启用时使用固定障碍约束和任务通行模式，规划被阻挡时通过现有行为反馈和重试处理。参数、地图坐标、RViz 及调试入口见[行为树手调手册](../../doc/rescue/bt_manual_test.md#planning)。
+
 ## 比赛行为树采图 `DatasetCapture`
 
 正式比赛树的根流程由 `DatasetCapture` 包裹。编辑 [bt_dataset_capture.yaml](config/bt_dataset_capture.yaml) 中的 `enabled` 为 `true`，启动比赛树后，每 5 秒保存一帧到板卡本地。默认关闭。该文件中的话题、目录、频率、帧龄和编码参数均可修改，重启决策节点后生效。
@@ -398,6 +408,15 @@ roslaunch rescue_control decision.launch
 | `slam_lift_angle_deg` / `slam_lift_settle` | `120.0` / `0.6` | 抬起角度（度）与等待时间（s） |
 | `slam_down_angle_deg` / `slam_down_settle` | `145.0` / `0.8` | 备用打散角与等待时间 |
 | `slam_cycles` | `1` | 抬落次数 |
+| `chassis_swing_enable` / `chassis_swing_amplitude_deg` | `true` / `60.0` | 每轮预推后开启转运前、对位后抬框前推前原地左右摆头开关；左摆→右摆→回正；首轮摆角 |
+| `chassis_swing_wz_max` / `chassis_swing_tol_deg` / `chassis_swing_timeout` | `2.0` / `1.5` / `8.0` | 首轮摆头最大角速度（rad/s）、到位容差（度）、单次超时（s） |
+| `chassis_swing_normal_amplitude_deg` / `chassis_swing_normal_wz_max` | `30.0` / `1.5` | 后续轮次摆头摆角及最大角速度 |
+| `chassis_swing_normal_tol_deg` / `chassis_swing_normal_timeout` | `1.5` / `8.0` | 后续轮次摆头到位容差（度）与单次超时（s） |
+| `flow3_pre_push_swing_advance` | `0.13` | 前推摆头左摆到位后沿安全区入口方向前进的距离（m，非机体前向），计入总前推距离；总距离仍为 0.50，固定直推剩余 0.37 |
+| `flow3_swing_nearby_radius` | `0.30` | 仅落框后/转运前摆头检查：目标物外该半径内无其他前方物块时跳过；推送前摆头始终执行 |
+| `flow3_pre_push_swing_overshoot_deg` | `15.0` | 推送前回正多过冲角度（度），之后再回到中心 |
+
+| `enclose_max_attempts` | `3` | 落框后内容检查连续失败达到该次数时记录临时跳过点并触发换目标；内容检查通过时清零 |
 
 > `near_feedback_timeout` 复用 `fine_feedback_timeout`（默认 0.3 s），不单独暴露。
 
@@ -406,6 +425,7 @@ roslaunch rescue_control decision.launch
 | 参数 | 默认 | 说明 |
 |---|---|---|
 | `departure_speed` | `0.25` | 越障速度（m/s），独立于 `cruise_speed` |
+| `departure_reverse` | `true` | 倒车出发；离场后原地转 180° 面向场内，场地换算同步补偿 180° |
 | `departure_distance` | `0.7` | 从出发点到过完减速带的直线距离（m）；会从 `charge_distance` 中扣除 |
 | `departure_timeout` | `20.0` | 越障总超时（s） |
 | `departure_yaw_kp` | `2.0` | 航向误差比例增益 |
@@ -423,7 +443,7 @@ roslaunch rescue_control decision.launch
 
 ### 流程二：单摄锁定与连续图像伺服
 
-合并主机单摄连续伺服与板卡 BumpTarget，尚未实车验收。每轮恢复 120° 搜索位，通过同一图像反馈关联并接近目标，取消远近分支。无目标时固定后退 0.2 m，再停稳分步扫描。单块复核后落框；可分离则偏移复核；其余情况直接进入板端定向撞击，不加打散资格检查。BumpTarget 先退开 0.15 m，用图像误差转向对准，降框 145° 等 1 s，随后前进“退开回程 + 有效推进距离”（0.25 m、0.35 m/s）。撞后退 0.05 m 并抬回 120°，继续后退直到 `/decision/frame_gate_feedback` 的框取范围内没有物块（最大后退 1.0 m），达到清空即结束并重试。对准反馈不可用超时仍撞；持续可用但未对准时局部超时不触发，受 35 s 总超时限制。框口无效或危险压框不能保证阻止撞击；同一目标连续撞击达到 3 次仍无法进入可套状态时，放弃当前目标并跳过该方向寻找下一个。具体时序与独立入口见手调手册。
+合并主机单摄连续伺服与板卡 BumpTarget，尚未实车验收。每轮恢复 120° 搜索位，通过同一图像反馈关联并接近目标，取消远近分支。无目标时固定后退 0.2 m，再停稳分步扫描。单块复核后落框；可分离则偏移复核；其余情况直接进入板端定向撞击，不加打散资格检查。BumpTarget 先退开 0.12 m，用图像误差转向对准，降框 145° 等 1 s，随后前进“退开回程 + 有效推进距离”（0.20 m、0.35 m/s）。撞后退 0.03 m 并抬回 120°，继续后退直到 `/decision/frame_gate_feedback` 的框取范围内没有物块（最大后退 0.08 m）；发现目标后的第一次撞击，或抬框后仍显示框内有物块（没打散）时，不再查询框口，按 `bump_clear_fixed_backoff`（默认 0.08 m）固定后退后结束并重试。对准反馈不可用超时仍撞；持续可用但未对准时局部超时不触发，受 35 s 总超时限制。框口无效或危险压框不能保证阻止撞击；同一目标连续撞击达到 `bump_max_attempts` 次仍无法进入可套状态时（首轮覆盖为 2 次，后续轮次默认 3 次），放弃当前目标并跳过该方向寻找下一个。具体时序与独立入口见手调手册。
 
 图像节点新增 `full_frame_search=true`，允许全图候选；false 才使用原 `near_min_v` 区域。保持同类别、邻近位置关联，短暂丢失先零速，超时才重新选块。当前为图像距离关联，没有物块唯一 ID。`fine_timeout` 覆盖整个接近阶段，`fine_*_max` 为决策层速度限幅；`approach_*`、`lock_*` 与地图距离选块参数不再控制正式流程二。
 
@@ -517,4 +537,4 @@ roslaunch rescue_control decision.launch tree_file:=$(rospack find rescue_contro
 
 > 相机能力查询（格式/分辨率/帧率/控制项）见上文"相机能力查询与参数配置"；本机需要 `v4l-utils`（`sudo apt install v4l-utils`）。
 
-流程三在套取结束后先检查框内类别及数量，通过后进入运输。按场地坐标规划半区和入口，原地转向对准入口，平移到预推区后前推，同时补偿可用的单块横向偏移。到距或推送卡住时抬框退出。坐标算例、状态日志和操作命令见[流程三手调指南](../../doc/rescue/bt_manual_test.md#flow3)。
+流程三在套取结束后先检查框内类别及数量，通过后进入运输。按场地坐标规划半区和入口，原地转向对准入口，平移到预推区后前推，同时补偿可用的单块横向偏移；落框后、开启转运前的摆头仅在目标物外 0.3 m 内有其他物块时执行；推送前摆头不论如何都执行：左摆到位 → 沿安全区入口方向前进 0.13 m（计入总前推距离，最终仍停在 0.50 m）→ 右摆 → 回正时多过冲 15° 再回到中心 → 前推。只选到黑色核心且标志未置 1 时先旋转 180° 找其他可框目标；找不到则将标志置 1，此后不再做该 180° 判断并允许框黑色核心。到距或推送卡住时抬框退出。坐标算例、状态日志和操作命令见[流程三手调指南](../../doc/rescue/bt_manual_test.md#flow3)。

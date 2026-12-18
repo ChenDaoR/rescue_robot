@@ -22,12 +22,6 @@ double wrapPi(double angle)
   return std::atan2(std::sin(angle), std::cos(angle));
 }
 
-double mapYawInField(const Pose2D& start, double start_chassis_map_yaw,
-                     double map_rotation_rad)
-{
-  return start.yaw - start_chassis_map_yaw - map_rotation_rad;
-}
-
 Pose2D worldToMap(const Pose2D& start, double map_yaw_world,
                   const Pose2D& world)
 {
@@ -43,6 +37,12 @@ Pose2D worldToMap(const Pose2D& start, double map_yaw_world,
 }
 
 }  // namespace
+
+double fieldToMapYaw(const Pose2D& spawn, double start_chassis_map_yaw,
+                     double map_rotation_rad)
+{
+  return start_chassis_map_yaw + map_rotation_rad - spawn.yaw;
+}
 
 bool startWorldPose(int spawn_id, Pose2D& out)
 {
@@ -74,7 +74,7 @@ std::optional<Pose2D> fieldCenterInMap(int spawn_id, double start_chassis_map_ya
   {
     return std::nullopt;
   }
-  return worldToMap(start, mapYawInField(start, start_chassis_map_yaw, map_rotation_rad),
+  return worldToMap(start, -fieldToMapYaw(start, start_chassis_map_yaw, map_rotation_rad),
                     Pose2D{});
 }
 
@@ -121,7 +121,7 @@ SafeZonePlan planSafeZoneRoute(int spawn_id, int safe_zone, int target_class,
   // 世界（场地）→地图的旋转 = 出发点底盘朝向 - 上电底盘在 map 的 yaw。
   // map_rotation_rad 用来标定实际场地/摆放相对这个假设的整体旋转。
   const double map_yaw_world =
-      mapYawInField(start, start_chassis_map_yaw, map_rotation_rad);
+      -fieldToMapYaw(start, start_chassis_map_yaw, map_rotation_rad);
 
   if (target_class != 0 && target_class != 2 && target_class != 3)
   {

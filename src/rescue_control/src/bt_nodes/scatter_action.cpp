@@ -31,11 +31,11 @@ double wrapPi(double angle)
 
 ScatterAction::ScatterAction(const std::string& name,
                              const BT::NodeConfig& config,
-                             ros::Publisher* cmd_vel_pub,
+                             MotionPlanner* motion_planner,
                              ros::Publisher* servo_pub,
                              const WorldModel* world)
   : BT::StatefulActionNode(name, config)
-  , cmd_vel_pub_(cmd_vel_pub)
+  , motion_planner_(motion_planner)
   , servo_pub_(servo_pub)
   , world_(world)
 {}
@@ -359,7 +359,7 @@ void ScatterAction::publish(double vx, double wz)
   geometry_msgs::Twist msg;
   msg.linear.x = vx;
   msg.angular.z = wz;
-  cmd_vel_pub_->publish(msg);
+  motion_planner_->publish(msg);
 }
 
 void ScatterAction::publishZero()

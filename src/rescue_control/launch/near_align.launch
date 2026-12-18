@@ -41,6 +41,7 @@
   <arg name="score_casualty" default="15.0"/>          <!-- 伤员类别分 -->
   <arg name="score_material" default="5.0"/>           <!-- 普通物资类别分 -->
   <arg name="score_core" default="1.0"/>               <!-- 黑色核心类别分（最低） -->
+  <arg name="closer_switch_margin_m" default="0.10"/>  <!-- m，前方更近目标至少近该值才抢占当前目标 -->
   <!-- 与 block_localizer/config/perception.yaml 的相机模型保持一致 -->
   <arg name="cam_hfov_deg" default="86.25"/>
   <arg name="cam_fy_px" default="634.0"/>
@@ -84,6 +85,7 @@
     <param name="score_casualty" value="$(arg score_casualty)"/>
     <param name="score_material" value="$(arg score_material)"/>
     <param name="score_core" value="$(arg score_core)"/>
+    <param name="closer_switch_margin_m" value="$(arg closer_switch_margin_m)"/>
     <param name="cam_hfov_deg" value="$(arg cam_hfov_deg)"/>
     <param name="cam_fy_px" value="$(arg cam_fy_px)"/>
     <param name="cam_cx_px" value="$(arg cam_cx_px)"/>

@@ -64,7 +64,7 @@ class TransportRosTest(unittest.TestCase):
         print('Host test logs:', cls.directory)
 
     def exercise(self, zone=1, target_class=0, final_push=False, stop_odom=False,
-                 block_left=None, lateral_scale=1.0, push_fault=None):
+                 block_left=None, lateral_scale=1.0, push_fault=None, planning=False):
         # 独立入口使用出生点 1，起始车头地图 yaw=0，场地向地图旋转 +45°。
         sign = 1 if zone == 1 else -1
         world_x = -sign * (-.19 if target_class == 3 else .19)
@@ -123,17 +123,18 @@ class TransportRosTest(unittest.TestCase):
             tree = self.directory / 'push.xml'
             tree.write_text(text)
         args = ['roslaunch', 'rescue_control', 'decision.launch', 'tree_file:=' + str(tree),
+                'planning_enabled:=' + str(planning).lower(),
                 f'flow3_test_target_class:={target_class}', 'tick_rate:=50',
                 'flow3_stage_distance:=0.40', 'flow3_casualty_stage_distance:=0.40',
                 'flow3_sub_area_offset:=0.19', 'flow3_casualty_sub_area_offset:=0.19',
                 'flow3_lift_settle:=0.02', 'flow3_push_servo_settle:=0.02',
                 'flow3_pose_settle:=0.05', 'flow3_pos_tol:=0.01',
                 'flow3_yaw_tol_deg:=1', 'flow3_align_timeout:=4', 'flow3_timeout:=12',
-                'flow3_push_distance:=0.12', 'flow3_push_speed:=0.20',
+                'flow3_push_distance:=' + ('0.40' if planning else '0.12'), 'flow3_push_speed:=0.20',
                 f'flow3_push_lateral_scale:={lateral_scale}',
                 'flow3_push_settle:=0', 'flow3_handoff_lift_settle:=0.02',
-                'flow3_handoff_distance:=0.06', 'flow3_handoff_settle:=0.05',
-                'flow3_handoff_speed:=0.10', 'flow3_handoff_spin_wz:=-1.20']
+                'flow3_handoff_distance:=' + ('0.45' if planning else '0.06'), 'flow3_handoff_settle:=0.05',
+                'flow3_handoff_speed:=' + ('0.40' if planning else '0.10'), 'flow3_handoff_spin_wz:=-1.20']
         log_path = self.directory / (self._testMethodName + '.log')
         with log_path.open('w') as log:
             process = subprocess.Popen(['stdbuf', '-oL', '-eL'] + args, stdout=log,
@@ -250,6 +251,156 @@ class TransportRosTest(unittest.TestCase):
                 self.assertGreaterEqual(outward, .059)
                 self.assertLess(outward, .075)
                 self.assertIsNone(pose)
+                self.assertEqual((stop.linear.x, stop.linear.y, stop.angular.z), (0, 0, 0))
+
+    def test_planning_filters_near_align_input(self):
+        from rescue_control.msg import Detection2D, Detection2DArray, FineAlignFeedback
+
+        tree = self.directory / 'rule_filter.xml'
+        tree.write_text('<root BTCPP_format="4" main_tree_to_execute="RuleTest">'
+                        '<BehaviorTree ID="RuleTest"><Idle/></BehaviorTree></root>')
+        filtered = []
+        feedback = []
+        handles = [
+            rospy.Subscriber('/planning/target_detections', Detection2DArray,
+                             filtered.append, queue_size=10),
+            rospy.Subscriber('/decision/fine_align_feedback', FineAlignFeedback,
+                             feedback.append, queue_size=10),
+        ]
+        pubs = [
+            rospy.Publisher('/vehicle/field_status', FieldStatus, queue_size=1),
+            rospy.Publisher('/block_perception/odom_aligned', Odometry, queue_size=1),
+            rospy.Publisher('/block_perception/blocks_camera', BlockDetectionArray, queue_size=1),
+            rospy.Publisher('/camera1/detections', Detection2DArray, queue_size=1),
+        ]
+        log_path = self.directory / (self._testMethodName + '.log')
+        with log_path.open('w') as log, (self.directory / 'rule-near-align.log').open('w') as near_log:
+            near = subprocess.Popen(['roslaunch', 'rescue_control', 'near_align.launch'],
+                                    stdout=near_log, stderr=subprocess.STDOUT,
+                                    start_new_session=True)
+            process = subprocess.Popen(['roslaunch', 'rescue_control', 'decision.launch',
+                                        'tree_file:=' + str(tree)],
+                                       stdout=log, stderr=subprocess.STDOUT,
+                                       start_new_session=True)
+            active_after = None
+            start = time.monotonic()
+            try:
+                while time.monotonic() - start < 10:
+                    now = time.monotonic()
+                    if active_after is None and pubs[1].get_num_connections() > 0:
+                        active_after = now + .3
+                    active = active_after is not None and now >= active_after
+                    pubs[0].publish(FieldStatus(spawn_id=1, safe_zone=1))
+                    odom = Odometry()
+                    odom.header.stamp = rospy.Time.now()
+                    yaw = (3*math.pi/4 if active else 0) - math.radians(45.5)
+                    odom.pose.pose.orientation.z = math.sin(yaw/2)
+                    odom.pose.pose.orientation.w = math.cos(yaw/2)
+                    if active:
+                        odom.pose.pose.position.x = 1.9/math.sqrt(2)
+                        odom.pose.pose.position.y = .7/math.sqrt(2)
+                    pubs[1].publish(odom)
+                    if active:
+                        raw = Detection2DArray(image_width=1280, image_height=720)
+                        raw.header.stamp = odom.header.stamp
+                        raw.detections = [
+                            Detection2D(class_id=0, score=.9, x1=650, x2=700, y1=340, y2=380),
+                            Detection2D(class_id=0, score=.9, x1=650, x2=700, y1=530, y2=570),
+                        ]
+                        blocks = BlockDetectionArray()
+                        blocks.header.stamp = raw.header.stamp
+                        blocks.detections = [
+                            BlockDetection(class_id=0, confidence=.9, forward_m=.5,
+                                           range_m=.5, v_px=360),
+                            BlockDetection(class_id=0, confidence=.9, forward_m=.1,
+                                           range_m=.1, v_px=550),
+                        ]
+                        pubs[3].publish(raw)
+                        pubs[2].publish(blocks)
+                    if (filtered and len(filtered[-1].detections) == 1 and
+                            filtered[-1].detections[0].y1 == 530 and
+                            feedback and feedback[-1].valid and
+                            abs(feedback[-1].err_v - (550/720-.8)) < .04):
+                        break
+                    self.assertIsNone(process.poll())
+                    self.assertIsNone(near.poll())
+                    time.sleep(.03)
+                else:
+                    self.fail('filtered near-align target unavailable: ' + log_path.read_text()[-1500:])
+            finally:
+                stop_process(process)
+                stop_process(near)
+                for handle in handles + pubs:
+                    handle.unregister()
+
+    def test_planning_blocks_normal_motion_into_safe_zone(self):
+        tree = self.directory / 'rule_block.xml'
+        tree.write_text('<root BTCPP_format="4" main_tree_to_execute="RuleTest">'
+                        '<BehaviorTree ID="RuleTest">'
+                        '<CmdVelFor vx="0.3" wz="0" duration="2"/>'
+                        '</BehaviorTree></root>')
+        commands = []
+        sub = rospy.Subscriber('/decision/cmd_vel', Twist, commands.append, queue_size=100)
+        pubs = [
+            rospy.Publisher('/vehicle/online', Bool, queue_size=1),
+            rospy.Publisher('/vehicle/state', VehicleState, queue_size=1),
+            rospy.Publisher('/vehicle/field_status', FieldStatus, queue_size=1),
+            rospy.Publisher('/block_perception/odom_aligned', Odometry, queue_size=1),
+        ]
+        log_path = self.directory / (self._testMethodName + '.log')
+        with log_path.open('w') as log:
+            process = subprocess.Popen(['stdbuf', '-oL', '-eL', 'roslaunch',
+                                        'rescue_control', 'decision.launch',
+                                        'tree_file:=' + str(tree)],
+                                       stdout=log, stderr=subprocess.STDOUT,
+                                       start_new_session=True)
+            active_after = None
+            start = time.monotonic()
+            try:
+                while time.monotonic() - start < 8:
+                    now = time.monotonic()
+                    if active_after is None and pubs[3].get_num_connections() > 0:
+                        active_after = now + .3
+                    active = active_after is not None and now >= active_after
+                    pubs[0].publish(Bool(data=True))
+                    pubs[2].publish(FieldStatus(spawn_id=1, safe_zone=1))
+                    odom = Odometry()
+                    yaw = (3*math.pi/4 if active else 0) - math.radians(45.5)
+                    odom.pose.pose.orientation.z = math.sin(yaw/2)
+                    odom.pose.pose.orientation.w = math.cos(yaw/2)
+                    if active:
+                        # 场地 (0,0.98)，朝北。底盘已在红区膨胀带内，禁止再靠近。
+                        odom.pose.pose.position.x = 1.62/math.sqrt(2)
+                        odom.pose.pose.position.y = .98/math.sqrt(2)
+                    # 先发位姿，再允许 HOST，避免上一帧出生点位置触发。
+                    pubs[3].publish(odom)
+                    pubs[1].publish(VehicleState(source=1 if active_after is not None and now >= active_after+.15 else 0))
+                    text = log_path.read_text()
+                    if 'planning blocked motion' in text:
+                        break
+                    self.assertIsNone(process.poll(), text[-2000:])
+                    time.sleep(.02)
+                else:
+                    self.fail(log_path.read_text()[-2500:])
+            finally:
+                stop_process(process)
+                for handle in [sub] + pubs:
+                    handle.unregister()
+        self.assertIn('planning blocked motion', log_path.read_text())
+        self.assertTrue(commands)
+        self.assertTrue(all(c.linear.x == 0 and c.linear.y == 0 and c.angular.z == 0
+                            for c in commands))
+
+    def test_planning_allows_own_zone_push_and_retreat(self):
+        for zone in (1, 2):
+            with self.subTest(zone=zone):
+                text, _, _, commands, stop, _, spin, outward = self.exercise(
+                    zone=zone, final_push=True, planning=True)
+                self.assertIn('reason=distance', text)
+                self.assertIn('handoff spin done:', text)
+                self.assertIn('transport done in', text)
+                self.assertTrue(commands and spin)
+                self.assertGreaterEqual(outward, .449)
                 self.assertEqual((stop.linear.x, stop.linear.y, stop.angular.z), (0, 0, 0))
 
     def test_scaled_offset_is_applied_while_pushing(self):

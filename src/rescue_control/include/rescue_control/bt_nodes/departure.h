@@ -1,4 +1,5 @@
 #pragma once
+#include <rescue_control/decision/motion_planner.h>
 
 #include <behaviortree_cpp/bt_factory.h>
 #include <ros/ros.h>
@@ -23,7 +24,7 @@ class DriveStraightYawHold : public BT::StatefulActionNode
 {
 public:
   DriveStraightYawHold(const std::string& name, const BT::NodeConfig& config,
-                       ros::Publisher* cmd_vel_pub, const WorldModel* world);
+                       MotionPlanner* motion_planner, const WorldModel* world);
 
   static BT::PortsList providedPorts();
   BT::NodeStatus onStart() override;
@@ -53,14 +54,17 @@ private:
   void beginRun(const std::chrono::steady_clock::time_point& now);
   void updateYawRate();
   double yawError() const;
+  double finalYawError() const;
+  double driveDirection() const;
   double traveled() const;
   double pdWz(double error, double limit) const;
   const char* modeName(DriveMode mode) const;
 
-  ros::Publisher* cmd_vel_pub_;
+  MotionPlanner* motion_planner_;
   const WorldModel* world_;
 
   double speed_ = 0.25;
+  bool reverse_ = false;
   double distance_ = 0.7;
   double odom_timeout_ = 0.5;
   double timeout_ = 20.0;

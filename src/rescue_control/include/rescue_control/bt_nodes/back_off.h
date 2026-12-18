@@ -1,4 +1,5 @@
 #pragma once
+#include <rescue_control/decision/motion_planner.h>
 
 #include <behaviortree_cpp/bt_factory.h>
 #include <ros/ros.h>
@@ -21,7 +22,7 @@ class BackOffToView : public BT::StatefulActionNode
 {
 public:
   BackOffToView(const std::string& name, const BT::NodeConfig& config,
-                ros::Publisher* cmd_vel_pub, const WorldModel* world);
+                MotionPlanner* motion_planner, const WorldModel* world);
 
   static BT::PortsList providedPorts();
   BT::NodeStatus onStart() override;
@@ -49,7 +50,7 @@ private:
   bool hasViewCandidate(int& count, double& nearest_range) const;
   void updateUnwind();
 
-  ros::Publisher* cmd_vel_pub_;
+  MotionPlanner* motion_planner_;
   const WorldModel* world_;
 
   int class_mask_ = 1;

@@ -36,10 +36,10 @@ bool classAllowed(int mask, int class_id)
 
 PostEncloseTurn::PostEncloseTurn(const std::string& name,
                                  const BT::NodeConfig& config,
-                                 ros::Publisher* cmd_vel_pub,
+                                 MotionPlanner* motion_planner,
                                  const WorldModel* world)
   : BT::StatefulActionNode(name, config)
-  , cmd_vel_pub_(cmd_vel_pub)
+  , motion_planner_(motion_planner)
   , world_(world)
 {}
 
@@ -400,7 +400,7 @@ void PostEncloseTurn::publish(double wz)
   geometry_msgs::Twist msg;
   msg.linear.x = 0.0;
   msg.angular.z = wz;
-  cmd_vel_pub_->publish(msg);
+  motion_planner_->publish(msg);
 }
 
 void PostEncloseTurn::publishZero()

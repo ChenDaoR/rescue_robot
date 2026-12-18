@@ -1,4 +1,5 @@
 #pragma once
+#include <rescue_control/decision/motion_planner.h>
 
 #include <behaviortree_cpp/bt_factory.h>
 #include <ros/ros.h>
@@ -19,7 +20,7 @@ class OffsetCapture : public BT::StatefulActionNode
 {
 public:
   OffsetCapture(const std::string& name, const BT::NodeConfig& config,
-                ros::Publisher* cmd_vel_pub, const WorldModel* world);
+                MotionPlanner* motion_planner, const WorldModel* world);
 
   static BT::PortsList providedPorts();
   BT::NodeStatus onStart() override;
@@ -41,7 +42,7 @@ private:
   double movedSince(double x0, double y0) const;
   BT::NodeStatus finish(bool success, const std::string& reason);
 
-  ros::Publisher* cmd_vel_pub_;
+  MotionPlanner* motion_planner_;
   const WorldModel* world_;
 
   double feedback_timeout_ = 0.4;

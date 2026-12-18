@@ -27,10 +27,10 @@ double wrapPi(double angle)
 
 BackOffToView::BackOffToView(const std::string& name,
                              const BT::NodeConfig& config,
-                             ros::Publisher* cmd_vel_pub,
+                             MotionPlanner* motion_planner,
                              const WorldModel* world)
   : BT::StatefulActionNode(name, config)
-  , cmd_vel_pub_(cmd_vel_pub)
+  , motion_planner_(motion_planner)
   , world_(world)
 {}
 
@@ -484,7 +484,7 @@ void BackOffToView::publish(double vx, double wz)
   geometry_msgs::Twist msg;
   msg.linear.x = vx;
   msg.angular.z = wz;
-  cmd_vel_pub_->publish(msg);
+  motion_planner_->publish(msg);
 }
 
 void BackOffToView::publishZero()
@@ -616,6 +616,7 @@ bool BackOffToView::hasViewCandidate(int& count, double& nearest_range) const
   double nearest = std::numeric_limits<double>::infinity();
   for (const auto& detection : world_->blocks()->detections)
   {
+    if (!world_->detectionAllowed(detection)) continue;
     const int class_id = static_cast<int>(detection.class_id);
     if (class_id < 0 || class_id >= 32 ||
         ((class_mask_ >> class_id) & 1) == 0)

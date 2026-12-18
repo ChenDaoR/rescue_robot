@@ -14,6 +14,7 @@
                     angle_deg="{init_angle_deg}" settle="{lift_settle}"/>
           <DriveStraightYawHold name="departure"
                                 speed="{departure_speed}"
+                                reverse="{departure_reverse}"
                                 distance="{departure_distance}"
                                 odom_timeout="{odom_timeout}"
                                 timeout="{departure_timeout}"

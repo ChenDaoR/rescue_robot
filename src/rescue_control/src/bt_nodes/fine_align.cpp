@@ -26,9 +26,9 @@ constexpr double kStallMinVx = 0.01;  // m/s
 }  // namespace
 
 FineAlign::FineAlign(const std::string& name, const BT::NodeConfig& config,
-                     ros::Publisher* cmd_vel_pub, const WorldModel* world)
+                     MotionPlanner* motion_planner, WorldModel* world)
   : BT::StatefulActionNode(name, config)
-  , cmd_vel_pub_(cmd_vel_pub)
+  , motion_planner_(motion_planner)
   , world_(world)
 {}
 
@@ -70,7 +70,15 @@ BT::PortsList FineAlign::providedPorts()
                               "max stall pauses before handing over to the "
                               "frame gate"),
            BT::InputPort<double>("stall_lateral_tol", 0.2,
-                                 "max |err_u| for stall handover, normalized") };
+                                 "max |err_u| for stall handover, normalized"),
+           BT::InputPort<double>("blocked_backoff_distance", 0.12,
+                                 "safe reverse distance when the planner blocks "
+                                 "the servo command, meters"),
+           BT::InputPort<double>("blocked_backoff_speed", 0.15,
+                                 "reverse speed when backing out of a planner "
+                                 "block, m/s"),
+           BT::InputPort<double>("blocked_backoff_timeout", 2.0,
+                                 "maximum time for planner-blocked backoff, s") };
 }
 
 BT::NodeStatus FineAlign::onStart()
@@ -90,7 +98,10 @@ BT::NodeStatus FineAlign::onStart()
       !getInput("stall_min_progress", stall_min_progress_) ||
       !getInput("stall_pause", stall_pause_) ||
       !getInput("stall_max_pauses", stall_max_pauses_) ||
-      !getInput("stall_lateral_tol", stall_lateral_tol_))
+      !getInput("stall_lateral_tol", stall_lateral_tol_) ||
+      !getInput("blocked_backoff_distance", blocked_backoff_distance_) ||
+      !getInput("blocked_backoff_speed", blocked_backoff_speed_) ||
+      !getInput("blocked_backoff_timeout", blocked_backoff_timeout_))
   {
     ROS_ERROR("[FineAlign:%s] missing input port", name().c_str());
     publishZero();
@@ -104,7 +115,10 @@ BT::NodeStatus FineAlign::onStart()
       !std::isfinite(min_confidence_) || !std::isfinite(stop_settle_) ||
       !std::isfinite(forbidden_dwell_) || !std::isfinite(odom_timeout_) ||
       !std::isfinite(stall_window_) || !std::isfinite(stall_min_progress_) ||
-      !std::isfinite(stall_pause_) || !std::isfinite(stall_lateral_tol_))
+      !std::isfinite(stall_pause_) || !std::isfinite(stall_lateral_tol_) ||
+      !std::isfinite(blocked_backoff_distance_) ||
+      !std::isfinite(blocked_backoff_speed_) ||
+      !std::isfinite(blocked_backoff_timeout_))
   {
     ROS_ERROR("[FineAlign:%s] non-finite parameter", name().c_str());
     publishZero();
@@ -176,6 +190,18 @@ BT::NodeStatus FineAlign::onStart()
   {
     stall_lateral_tol_ = 0.2;
   }
+  if (blocked_backoff_distance_ < 0.0)
+  {
+    blocked_backoff_distance_ = 0.12;
+  }
+  if (blocked_backoff_speed_ <= 0.0)
+  {
+    blocked_backoff_speed_ = 0.15;
+  }
+  if (blocked_backoff_timeout_ <= 0.0)
+  {
+    blocked_backoff_timeout_ = 2.0;
+  }
 
   const auto now = std::chrono::steady_clock::now();
   start_time_ = now;
@@ -194,11 +220,13 @@ BT::NodeStatus FineAlign::onStart()
   ROS_INFO("[FineAlign:%s] params: feedback_timeout=%.2f s wait_timeout=%.2f s "
            "timeout=%.1f s clamp vx=%.3f vy=%.3f wz=%.3f min_conf=%.2f "
            "stop_settle=%.2f s forbidden_dwell=%.2f s stall=(%.2f s, "
-           "%.3f, pause %.2f s x%d, u<=%.2f)", name().c_str(),
+           "%.3f, pause %.2f s x%d, u<=%.2f) blocked_backoff=(%.2f m, "
+           "%.2f m/s, %.2f s)", name().c_str(),
            feedback_timeout_, wait_timeout_, timeout_, vx_max_, vy_max_,
            wz_max_, min_confidence_, stop_settle_, forbidden_dwell_,
            stall_window_, stall_min_progress_, stall_pause_,
-           stall_max_pauses_, stall_lateral_tol_);
+           stall_max_pauses_, stall_lateral_tol_, blocked_backoff_distance_,
+           blocked_backoff_speed_, blocked_backoff_timeout_);
   return BT::NodeStatus::RUNNING;
 }
 
@@ -211,9 +239,66 @@ BT::NodeStatus FineAlign::onRunning()
     return BT::NodeStatus::SUCCESS;
   }
 
+  if (phase_ == Phase::kBlockedBackoff)
+  {
+    if (!world_->odomFresh(odom_timeout_))
+    {
+      publishZero();
+      phase_ = Phase::kDone;
+      ROS_ERROR("[FineAlign:%s] odometry stale during planner-blocked backoff; "
+                "stopping", name().c_str());
+      return BT::NodeStatus::FAILURE;
+    }
+    const auto& odom = world_->odom();
+    const double moved =
+        std::hypot(odom.x - blocked_x0_, odom.y - blocked_y0_);
+    const double elapsed = secondsSince(blocked_start_);
+    if (moved >= blocked_backoff_distance_ ||
+        elapsed >= blocked_backoff_timeout_)
+    {
+      publishZero();
+      skipCurrentTarget(moved);
+      phase_ = Phase::kDone;
+      return BT::NodeStatus::FAILURE;
+    }
+
+    publish(blocked_vx_, blocked_vy_, 0.0);
+    if (motion_planner_->lastBlocked() && std::fabs(blocked_vy_) > 1e-6)
+    {
+      // 反方向仍被规划限制时，退回纯车尾方向再尝试一次。
+      blocked_vx_ = -blocked_backoff_speed_;
+      blocked_vy_ = 0.0;
+      publish(blocked_vx_, blocked_vy_, 0.0);
+    }
+    if (motion_planner_->lastBlocked())
+    {
+      publishZero();
+      skipCurrentTarget(moved);
+      ROS_WARN("[FineAlign:%s] planning still blocked during backoff after "
+               "%.2f s; skip target and re-search", name().c_str(), elapsed);
+      phase_ = Phase::kDone;
+      return BT::NodeStatus::FAILURE;
+    }
+    if (secondsSince(last_log_) >= 0.3)
+    {
+      last_log_ = now;
+      ROS_INFO("[FineAlign:%s] blocked backoff %.3f / %.3f m "
+               "(cmd %.3f, %.3f)", name().c_str(), moved,
+               blocked_backoff_distance_, blocked_vx_, blocked_vy_);
+    }
+    return BT::NodeStatus::RUNNING;
+  }
+
   if (phase_ == Phase::kStopping)
   {
     publishZero();
+    const auto feedback = world_->fineAlign();
+    if (world_->fineAlignFresh(feedback_timeout_) &&
+        feedback.state == "rule_target_rejected")
+    {
+      phase_ = Phase::kDone;
+      return BT::NodeStatus::FAILURE;
+    }
     if (secondsSince(stop_start_) >= stop_settle_)
     {
       phase_ = Phase::kDone;
@@ -236,6 +321,13 @@ BT::NodeStatus FineAlign::onRunning()
   const FineAlignInfo& feedback = world_->fineAlign();
   const bool fresh = world_->fineAlignFresh(feedback_timeout_);
 
+  if (fresh && feedback.state == "rule_target_rejected")
+  {
+    publishZero();
+    phase_ = Phase::kDone;
+    ROS_WARN("[FineAlign:%s] target rejected by rule map", name().c_str());
+    return BT::NodeStatus::FAILURE;
+  }
   if (fresh)
   {
     if (!saw_feedback_)
@@ -405,6 +497,46 @@ BT::NodeStatus FineAlign::onRunning()
         else
         {
           publish(vx, vy, wz);
+          if (motion_planner_->lastBlocked())
+          {
+            const double vnorm = std::hypot(vx, vy);
+            if (vnorm > 1e-6)
+            {
+              blocked_vx_ = -blocked_backoff_speed_ * vx / vnorm;
+              blocked_vy_ = -blocked_backoff_speed_ * vy / vnorm;
+            }
+            else
+            {
+              blocked_vx_ = -blocked_backoff_speed_;
+              blocked_vy_ = 0.0;
+            }
+            const auto& odom = world_->odom();
+            blocked_x0_ = odom.x;
+            blocked_y0_ = odom.y;
+            blocked_start_ = now;
+            last_log_ = now;
+            phase_ = Phase::kBlockedBackoff;
+            Pose2D spawn;
+            double alpha = 0.0;
+            if (world_->rulesEnabled() && world_->fieldTransform(spawn, alpha))
+            {
+              const auto pf = world_->toField(odom.x, odom.y);
+              ROS_WARN("[FineAlign:%s] planning blocked at field=(%.3f,%.3f) "
+                       "state=%s cmd=(%.3f,%.3f,%.3f) err_u=%+.3f err_v=%+.3f; "
+                       "backing off %.3f m", name().c_str(), pf.x, pf.y,
+                       feedback.state.c_str(), vx, vy, wz, feedback.err_u,
+                       feedback.err_v, blocked_backoff_distance_);
+            }
+            else
+            {
+              ROS_WARN("[FineAlign:%s] planning blocked state=%s "
+                       "cmd=(%.3f,%.3f,%.3f) err_u=%+.3f err_v=%+.3f; "
+                       "backing off %.3f m", name().c_str(),
+                       feedback.state.c_str(), vx, vy, wz, feedback.err_u,
+                       feedback.err_v, blocked_backoff_distance_);
+            }
+            return BT::NodeStatus::RUNNING;
+          }
           if (secondsSince(last_log_) >= 0.5)
           {
             last_log_ = now;
@@ -483,12 +615,30 @@ void FineAlign::onHalted()
 {
   publishZero();
   if (phase_ == Phase::kWaitingFeedback || phase_ == Phase::kRunning ||
-      phase_ == Phase::kStopping)
+      phase_ == Phase::kStopping || phase_ == Phase::kBlockedBackoff)
   {
     ROS_WARN("[FineAlign:%s] halted after %.2f s (phase=%d)", name().c_str(),
              secondsSince(start_time_), static_cast<int>(phase_));
   }
   phase_ = Phase::kDone;
+}
+
+void FineAlign::skipCurrentTarget(double backed_off_m)
+{
+  if (!world_->odomFresh(odom_timeout_))
+  {
+    ROS_WARN("[FineAlign:%s] planning blocked; backed off %.3f m but odometry "
+             "is stale, skip point unavailable", name().c_str(), backed_off_m);
+    return;
+  }
+  const auto& odom = world_->odom();
+  const double yaw = world_->chassisYaw();
+  constexpr double kSkipAhead = 0.45;
+  world_->setSkipTarget(odom.x + kSkipAhead * std::cos(yaw),
+                        odom.y + kSkipAhead * std::sin(yaw));
+  ROS_WARN("[FineAlign:%s] planning blocked; backed off %.3f m, skip target "
+           "near map=(%.2f, %.2f) and re-search", name().c_str(), backed_off_m,
+           world_->skipTargetX(), world_->skipTargetY());
 }
 
 void FineAlign::publish(double vx, double vy, double wz)
@@ -497,7 +647,7 @@ void FineAlign::publish(double vx, double vy, double wz)
   msg.linear.x = vx;
   msg.linear.y = vy;
   msg.angular.z = wz;
-  cmd_vel_pub_->publish(msg);
+  motion_planner_->publish(msg);
 }
 
 void FineAlign::publishZero()

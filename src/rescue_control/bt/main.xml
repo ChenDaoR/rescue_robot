@@ -28,6 +28,7 @@
                  init_angle_deg="{init_angle_deg}"
                  lift_settle="{lift_settle}"
                  departure_speed="{departure_speed}"
+                 departure_reverse="{departure_reverse}"
                  departure_distance="{departure_distance}"
                  departure_timeout="{departure_timeout}"
                  departure_yaw_kp="{departure_yaw_kp}"

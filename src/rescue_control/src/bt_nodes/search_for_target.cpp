@@ -41,12 +41,10 @@ double wrapPi(double angle)
 
 SearchForTarget::SearchForTarget(const std::string& name,
                                  const BT::NodeConfig& config,
-                                 ros::Publisher* cmd_vel_pub,
-                                 ros::Publisher* cmd_pose_pub,
+                                 MotionPlanner* motion_planner,
                                  WorldModel* world)
   : BT::StatefulActionNode(name, config)
-  , cmd_vel_pub_(cmd_vel_pub)
-  , cmd_pose_pub_(cmd_pose_pub)
+  , motion_planner_(motion_planner)
   , world_(world)
 {}
 
@@ -477,6 +475,11 @@ BT::NodeStatus SearchForTarget::onRunning()
       updateNear(now);
       if (nearConfirmed(now))
       {
+        if (feedbackIsBlackCore() && !world_->blackCoreCheckDone())
+        {
+          beginBlackCoreCheck(now);
+          return BT::NodeStatus::RUNNING;
+        }
         return onTargetConfirmed(now);
       }
       if (!near_valid_ && secondsSince(precheck_start_) >= near_confirm_dwell_)
@@ -582,6 +585,15 @@ BT::NodeStatus SearchForTarget::onRunning()
         retreat_stall_time_ = now;
       }
       publish(-retreat_speed_, 0.0);
+      if (motion_planner_->lastBlocked())
+      {
+        publishZero();
+        phase_ = Phase::kRetreatSettle;
+        phase_start_ = now;
+        ROS_INFO("[SearchForTarget:%s] planning blocked retreat; scan from current pose",
+                 name().c_str());
+        return BT::NodeStatus::RUNNING;
+      }
       if (secondsSince(last_log_) >= 0.5)
       {
         last_log_ = now;
@@ -616,14 +628,22 @@ BT::NodeStatus SearchForTarget::onRunning()
         ROS_WARN("[SearchForTarget:%s] %s", name().c_str(), reason);
         return finishFailure(reason, false);
       }
-      if (cmd_pose_pub_)
+      if (motion_planner_)
       {
         rescue_control::PoseCommand msg;
         msg.vx_w = static_cast<float>(escape_dir_x_ * gyro_escape_speed_);
         msg.vy_w = static_cast<float>(escape_dir_y_ * gyro_escape_speed_);
         msg.yaw = static_cast<float>(world_->chassisYaw());
         msg.wz = static_cast<float>(gyro_escape_spin_wz_);
-        cmd_pose_pub_->publish(msg);
+        if (!motion_planner_->publish(msg))
+        {
+          publishZero();
+          phase_ = Phase::kRetreatSettle;
+          phase_start_ = now;
+          ROS_INFO("[SearchForTarget:%s] planning blocked gyro escape; scan from current pose",
+                   name().c_str());
+          return BT::NodeStatus::RUNNING;
+        }
       }
       if (secondsSince(last_log_) >= 0.3)
       {
@@ -640,6 +660,11 @@ BT::NodeStatus SearchForTarget::onRunning()
       updateNear(now);
       if (nearConfirmed(now))
       {
+        if (feedbackIsBlackCore() && !world_->blackCoreCheckDone())
+        {
+          beginBlackCoreCheck(now);
+          return BT::NodeStatus::RUNNING;
+        }
         beginEvalScan(now);
         return BT::NodeStatus::RUNNING;
       }
@@ -664,6 +689,11 @@ BT::NodeStatus SearchForTarget::onRunning()
       updateNear(now);
       if (nearConfirmed(now))
       {
+        if (feedbackIsBlackCore() && !world_->blackCoreCheckDone())
+        {
+          beginBlackCoreCheck(now);
+          return BT::NodeStatus::RUNNING;
+        }
         beginEvalScan(now);
         return BT::NodeStatus::RUNNING;
       }
@@ -671,6 +701,7 @@ BT::NodeStatus SearchForTarget::onRunning()
       {
         publishZero();
         world_->clearSkipTarget();
+        world_->resetEncloseFailCount();
         return finishFailure("full 360 deg scan without a target", true);
       }
       if (secondsSince(last_log_) >= 0.5)
@@ -709,6 +740,12 @@ BT::NodeStatus SearchForTarget::onRunning()
                    name().c_str(), eval_extra_deg_);
           turn_last_yaw_ = world_->odom().yaw;
           phase_ = Phase::kScan;
+          return BT::NodeStatus::RUNNING;
+        }
+        if (eval_best_class_ == 2 && !world_->blackCoreCheckDone() &&
+            !nonCoreTargetPresent())
+        {
+          beginBlackCoreCheck(now);
           return BT::NodeStatus::RUNNING;
         }
         face_target_yaw_ = eval_best_target_yaw_;
@@ -825,6 +862,84 @@ BT::NodeStatus SearchForTarget::onRunning()
       return BT::NodeStatus::RUNNING;
     }
 
+    case Phase::kCoreCheckTurn:
+    {
+      if (!world_->odomFresh(odom_timeout_))
+      {
+        publishZero();
+        return finishFailure("odometry stale during black core 180 check",
+                             false);
+      }
+      const double yaw = world_->odom().yaw;
+      core_check_accum_rad_ += wrapPi(yaw - core_check_last_yaw_);
+      core_check_last_yaw_ = yaw;
+      const double progress = std::fabs(core_check_accum_rad_);
+      if (nonCoreTargetPresent())
+      {
+        const FineAlignInfo& feedback = world_->fineAlign();
+        publishZero();
+        faceFeedbackTarget(feedback, now);
+        ROS_INFO("[SearchForTarget:%s] black core 180 check found other "
+                 "class=%d after %.1f deg; go frame it",
+                 name().c_str(), feedback.target_class_id,
+                 progress * 180.0 / kPi);
+        return BT::NodeStatus::RUNNING;
+      }
+      if (progress >= kPi - kTurnTolRad)
+      {
+        publishZero();
+        phase_ = Phase::kCoreCheckSettle;
+        phase_start_ = now;
+        ROS_INFO("[SearchForTarget:%s] black core 180 check reached %.1f deg; "
+                 "settle and check opposite view", name().c_str(),
+                 progress * 180.0 / kPi);
+        return BT::NodeStatus::RUNNING;
+      }
+      const double timeout =
+          std::max(turn_timeout_,
+                   (kPi / std::max(turn_wz_, 0.05)) * 1.5 + 1.0);
+      if (secondsSince(core_check_start_) >= timeout)
+      {
+        publishZero();
+        world_->setBlackCoreCheckDone(true);
+        startScan(now);
+        ROS_WARN("[SearchForTarget:%s] black core 180 check timeout; "
+                 "flag=1, allow black core", name().c_str());
+        return BT::NodeStatus::RUNNING;
+      }
+      publish(0.0, 0.0, turn_dir_ * turn_wz_);
+      if (secondsSince(last_log_) >= 0.3)
+      {
+        last_log_ = now;
+        ROS_INFO("[SearchForTarget:%s] black core 180 check turning %.1f / "
+                 "180 deg, cmd_wz=%.3f", name().c_str(),
+                 progress * 180.0 / kPi, turn_dir_ * turn_wz_);
+      }
+      return BT::NodeStatus::RUNNING;
+    }
+
+    case Phase::kCoreCheckSettle:
+      publishZero();
+      if (nonCoreTargetPresent())
+      {
+        const FineAlignInfo& feedback = world_->fineAlign();
+        faceFeedbackTarget(feedback, now);
+        ROS_INFO("[SearchForTarget:%s] black core 180 check settled: found "
+                 "other class=%d; go frame it",
+                 name().c_str(), feedback.target_class_id);
+        return BT::NodeStatus::RUNNING;
+      }
+      if (secondsSince(phase_start_) >=
+          std::max(0.2, near_confirm_dwell_))
+      {
+        world_->setBlackCoreCheckDone(true);
+        startScan(now);
+        ROS_WARN("[SearchForTarget:%s] black core 180 check finished: no "
+                 "other frameable target; flag=1, allow black core",
+                 name().c_str());
+      }
+      return BT::NodeStatus::RUNNING;
+
     case Phase::kDone:
       return BT::NodeStatus::SUCCESS;
   }
@@ -850,7 +965,7 @@ void SearchForTarget::publish(double vx, double vy, double wz)
   msg.linear.x = vx;
   msg.linear.y = vy;
   msg.angular.z = wz;
-  cmd_vel_pub_->publish(msg);
+  motion_planner_->publish(msg);
 }
 
 void SearchForTarget::publishZero()
@@ -1026,7 +1141,7 @@ bool SearchForTarget::nearTargetPresent() const
 
 bool SearchForTarget::nearSuppressed() const
 {
-  if (!zone_valid_ || !world_->odomFresh(odom_timeout_))
+  if (world_->rulesEnabled() || !zone_valid_ || !world_->odomFresh(odom_timeout_))
   {
     return false;
   }
@@ -1106,6 +1221,68 @@ bool SearchForTarget::nearConfirmed(
   }
   return std::chrono::duration<double>(now - near_since_).count() >=
          near_confirm_dwell_;
+}
+
+void SearchForTarget::beginBlackCoreCheck(
+    const std::chrono::steady_clock::time_point& now)
+{
+  publishZero();
+  core_check_accum_rad_ = 0.0;
+  core_check_last_yaw_ =
+      world_->odomFresh(odom_timeout_) ? world_->odom().yaw : 0.0;
+  core_check_start_ = phase_start_ = now;
+  phase_ = Phase::kCoreCheckTurn;
+  ROS_INFO("[SearchForTarget:%s] only black core selected; first rotate 180 "
+           "deg to look for other frameable targets (flag=0)",
+           name().c_str());
+}
+
+bool SearchForTarget::feedbackIsBlackCore() const
+{
+  if (!nearTargetPresent())
+  {
+    return false;
+  }
+  return world_->fineAlign().target_class_id == 2;
+}
+
+bool SearchForTarget::nonCoreTargetPresent() const
+{
+  if (nearSuppressed() || skipSuppressed())
+  {
+    return false;
+  }
+  if (!world_->fineAlignFresh(near_feedback_timeout_))
+  {
+    return false;
+  }
+  const FineAlignInfo& feedback = world_->fineAlign();
+  if (!feedback.valid || feedback.target_class_id < 0 ||
+      feedback.target_class_id >= 31 || feedback.target_class_id == 2 ||
+      ((filter_.class_mask >> feedback.target_class_id) & 1) == 0 ||
+      !std::isfinite(feedback.confidence) ||
+      feedback.confidence < near_min_conf_ ||
+      (required_class_ >= 0 && feedback.target_class_id != required_class_))
+  {
+    return false;
+  }
+  return true;
+}
+
+void SearchForTarget::faceFeedbackTarget(
+    const FineAlignInfo& feedback,
+    const std::chrono::steady_clock::time_point& now)
+{
+  const double half_fov = 0.5 * eval_hfov_deg_ * kPi / 180.0;
+  const double alpha =
+      std::atan(2.0 * static_cast<double>(feedback.err_u) * std::tan(half_fov));
+  face_target_yaw_ = wrapPi(world_->chassisYaw() - alpha);
+  face_start_ = now;
+  last_log_ = now;
+  have_lock_info_ = true;
+  locked_class_ = feedback.target_class_id;
+  locked_conf_ = feedback.confidence;
+  phase_ = Phase::kFaceTarget;
 }
 
 BT::NodeStatus SearchForTarget::onTargetConfirmed(
