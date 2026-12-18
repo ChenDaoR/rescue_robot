@@ -21,10 +21,10 @@ double secondsSince(const std::chrono::steady_clock::time_point& t)
 
 ApproachBlock::ApproachBlock(const std::string& name,
                              const BT::NodeConfig& config,
-                             ros::Publisher* cmd_vel_pub,
+                             MotionPlanner* motion_planner,
                              const WorldModel* world)
   : BT::StatefulActionNode(name, config)
-  , cmd_vel_pub_(cmd_vel_pub)
+  , motion_planner_(motion_planner)
   , world_(world)
 {}
 
@@ -347,7 +347,7 @@ void ApproachBlock::publish(double vx, double wz)
   geometry_msgs::Twist msg;
   msg.linear.x = vx;
   msg.angular.z = wz;
-  cmd_vel_pub_->publish(msg);
+  motion_planner_->publish(msg);
 }
 
 void ApproachBlock::publishZero()
@@ -402,6 +402,7 @@ bool ApproachBlock::refreshTargetFromDetections(
     }
     const double map_x = odom.x + c * forward - s * left;
     const double map_y = odom.y + s * forward + c * left;
+    if (!world_->detectionAllowed(detection)) continue;
     const double dist = std::hypot(map_x - target_x_, map_y - target_y_);
     if (dist <= best_dist)
     {

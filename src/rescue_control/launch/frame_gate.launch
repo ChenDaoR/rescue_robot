@@ -38,7 +38,7 @@
        risk_extra 向外扩（判断“别的块会不会被一起套”）。 -->
   <arg name="bbox_scale" default="1.00"/>
   <arg name="safe_margin" default="0.0"/>
-  <arg name="risk_extra" default="0.015"/>
+  <arg name="risk_extra" default="0.005"/>
 
   <!-- 只在 120° 常态下判定；打散 145° 时 gate 发布 valid=false。 -->
   <arg name="servo_cmd_topic" default="/decision/cmd_servo"/>

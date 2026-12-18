@@ -1,4 +1,16 @@
 <launch>
+  <!-- 规则地图：所有距离为 m；附加矩形按 xmin,xmax,ymin,ymax 四元组填写。 -->
+  <arg name="planning_enabled" default="false"/>
+  <arg name="planning_robot_radius" default="0.23"/>
+  <arg name="planning_margin" default="0.03"/>
+  <arg name="planning_target_margin" default="0.05"/>
+  <arg name="planning_corner_inner" default="0.73"/>
+  <arg name="planning_horizon" default="0.40"/>
+  <arg name="planning_braking_deceleration" default="1.0"/>
+  <arg name="planning_resolution" default="0.02"/>
+  <arg name="planning_extra_rectangles" default="[]"/>
+  <arg name="planning_frame" default="camera_init"/>
+
   <arg name="tree_file" default="$(find rescue_control)/bt/main.xml"/>
   <arg name="tick_rate" default="20.0"/>
   <arg name="zero_on_abort" default="true"/>
@@ -7,6 +19,7 @@
   <!-- flow0：越障出发。慢速直行 + 里程计航向闭环；过坎期间视觉不参与。
        departure_distance 会从 charge_distance 里扣除，保证总里程不变。 -->
   <arg name="departure_speed" default="0.5"/>            <!-- m/s，越障速度 -->
+  <arg name="departure_reverse" default="true"/>         <!-- true 倒车出发，离开后原地转 180° 面向场内 -->
   <arg name="departure_distance" default="0.7"/>          <!-- m，从出发点到过完坎 -->
   <arg name="departure_timeout" default="15.0"/>          <!-- s，总超时 -->
   <arg name="departure_yaw_kp" default="5.0"/>            <!-- (rad/s)/rad -->
@@ -93,20 +106,21 @@
   <arg name="backoff_segment_settle" default="0.30"/> <!-- s，每段停车稳定时间 -->
   <arg name="backoff_view_window" default="0.60"/>    <!-- s，每段停车观察窗口 -->
   <arg name="backoff_view_hits" default="2"/>         <!-- 次，窗口内最少命中次数 -->
-  <arg name="bump_backoff_distance" default="0.15"/>    <!-- m，撞击前先退开 -->
+  <arg name="bump_backoff_distance" default="0.12"/>    <!-- m，撞击前先退开 -->
   <arg name="bump_backoff_speed" default="0.15"/>       <!-- m/s，退开速度 -->
   <arg name="bump_align_tol" default="0.05"/>           <!-- 归一化 u，keeper 对准容差 -->
   <arg name="bump_align_timeout" default="1.5"/>        <!-- s，对准超时，超时仍照撞 -->
   <arg name="bump_servo_settle" default="1.00"/>        <!-- s，落框到 145° 后等待 -->
-  <arg name="bump_distance" default="0.25"/>            <!-- m，单次撞击的有效推进距离（不含退开回程） -->
+  <arg name="bump_distance" default="0.20"/>            <!-- m，单次撞击的有效推进距离（不含退开回程） -->
   <arg name="bump_speed" default="0.35"/>               <!-- m/s，撞击速度 -->
-  <arg name="bump_exit_backoff" default="0.05"/>        <!-- m，撞后抬框前后退，避免带块 -->
+  <arg name="bump_exit_backoff" default="0.03"/>        <!-- m，撞后抬框前后退，避免带块 -->
   <arg name="bump_timeout" default="35.0"/>             <!-- s，撞击与清框总超时 -->
   <arg name="bump_rest_settle" default="0.40"/>         <!-- s，抬回 110° 后等待框口反馈 -->
   <arg name="bump_clear_backoff_speed" default="0.20"/> <!-- m/s，清框后退速度 -->
-  <arg name="bump_clear_backoff_max" default="1.0"/>    <!-- m，清框后退上限 -->
+  <arg name="bump_clear_backoff_max" default="0.08"/>   <!-- m，清框后退上限 -->
+  <arg name="bump_clear_fixed_backoff" default="0.08"/> <!-- m，发现目标后第一次撞击或抬框后仍检测到物块（没打散）时不再查框口，固定后退距离 -->
   <arg name="bump_clear_dwell" default="0.15"/>         <!-- s，框取范围连续为空判定时间 -->
-  <arg name="bump_max_attempts" default="3"/>           <!-- 次，连续撞击超过该次数就放弃当前目标找下一个 -->
+  <arg name="bump_max_attempts" default="3"/>           <!-- 次，后续轮次连续撞击超过该次数就放弃当前目标；首轮 XML 覆盖为 2 -->
   <arg name="target_class_mask" default="13"/>        <!-- bit class_id；1=material(绿), 2=danger, 4=core(黑), 8=casualty(橙)；默认13=绿+黑物资+伤员 -->
   <arg name="target_min_conf" default="0.7"/>
   <arg name="target_range_min" default="0.2"/>        <!-- m -->
@@ -138,6 +152,9 @@
   <arg name="fine_stall_pause" default="0.8"/>         <!-- s，卡住后停车让目标稳定 -->
   <arg name="fine_stall_max_pauses" default="1"/>      <!-- 次，再次卡住后交给框口 -->
   <arg name="fine_stall_lateral_tol" default="0.2"/>   <!-- 归一化，交给框口允许的 |err_u| -->
+  <arg name="fine_blocked_backoff_distance" default="0.12"/> <!-- m，规划阻断时安全退离距离 -->
+  <arg name="fine_blocked_backoff_speed" default="0.15"/>    <!-- m/s，规划阻断时退离速度 -->
+  <arg name="fine_blocked_backoff_timeout" default="2.0"/>   <!-- s，规划阻断退离超时 -->
   <arg name="gate_guard_window" default="0.5"/>       <!-- s，抬框前框口复核窗口 -->
   <arg name="gate_guard_min_suitable" default="2"/>    <!-- 次，窗口内最少 suitable 采样 -->
   <arg name="gate_guard_timeout" default="3.0"/>      <!-- s，复核等待超时 -->
@@ -153,10 +170,11 @@
   <arg name="capture_micro_step_distance" default="0.05"/><!-- m，单次微调位移 -->
   <arg name="capture_micro_max_steps" default="5"/>       <!-- 微调最大步数 -->
   <arg name="capture_micro_settle" default="0.3"/>        <!-- s，微调后等检测 -->
-  <arg name="capture_push_speed" default="0.3"/>         <!-- m/s，前推速度 -->
-  <arg name="capture_push_distance" default="0.1"/>      <!-- m，前推距离 -->
+  <arg name="capture_push_speed" default="0.6"/>         <!-- m/s，前推速度 -->
+  <arg name="capture_push_distance" default="0.07"/>      <!-- m，前推距离 -->
+  <arg name="enclose_max_attempts" default="3"/>          <!-- 次，落框后内容检查连续失败达到该次数则跳过当前目标 -->
   <arg name="capture_push_settle" default="0.2"/>         <!-- s -->
-  <arg name="capture_backoff_speed" default="0.15"/>      <!-- m/s，后退重找 -->
+  <arg name="capture_backoff_speed" default="0.5"/>      <!-- m/s，后退重找 -->
   <arg name="capture_backoff_distance" default="0.1"/>   <!-- m -->
   <arg name="capture_backoff_settle" default="0.2"/>      <!-- s -->
   <arg name="capture_timeout" default="30.0"/>            <!-- s，搜索总超时 -->
@@ -187,10 +205,19 @@
   <arg name="post_enclose_center_v" default="0.77"/>     <!-- 已套物块在图像中的锚点 v -->
   <arg name="post_enclose_min_v" default="0.52"/>        <!-- 只在图像近端区域观察邻块 -->
   <arg name="post_enclose_deadband" default="0.02"/>     <!-- 其他物块质心居中死区 -->
-  <arg name="post_enclose_turn_deg" default="15.0"/>      <!-- deg，固定微转角 -->
+  <arg name="post_enclose_turn_deg" default="10.0"/>      <!-- deg，固定微转角 -->
   <arg name="post_enclose_turn_wz" default="0.8"/>      <!-- rad/s，微转速度 -->
   <arg name="post_enclose_settle" default="0.2"/>        <!-- s，微转后停稳 -->
   <arg name="post_enclose_timeout" default="3.0"/>       <!-- s，微转总超时 -->
+  <arg name="chassis_swing_enable" default="true"/>      <!-- 每轮推框后/转运前与抬框前推前原地左右摆头 -->
+  <arg name="chassis_swing_amplitude_deg" default="60.0"/> <!-- deg，首轮左右各摆角度 -->
+  <arg name="chassis_swing_wz_max" default="2.0"/>       <!-- rad/s，首轮摆头最大角速度 -->
+  <arg name="chassis_swing_tol_deg" default="1.5"/>      <!-- deg，首轮摆头到位容差 -->
+  <arg name="chassis_swing_timeout" default="8.0"/>      <!-- s，首轮单次摆头总超时 -->
+  <arg name="chassis_swing_normal_amplitude_deg" default="30.0"/> <!-- deg，后续轮次左右各摆角度 -->
+  <arg name="chassis_swing_normal_wz_max" default="1.5"/> <!-- rad/s，后续轮次摆头最大角速度 -->
+  <arg name="chassis_swing_normal_tol_deg" default="1.5"/> <!-- deg，后续轮次摆头到位容差 -->
+  <arg name="chassis_swing_normal_timeout" default="8.0"/> <!-- s，后续轮次单次摆头总超时 -->
 
   <arg name="flow3_test_target_class" default="0"/> <!-- 仅独立对齐测试入口使用 -->
 
@@ -202,16 +229,19 @@
   <arg name="flow3_offset_max_range" default="0.8"/>     <!-- m，单块候选相机水平距离上限 -->
   <arg name="flow3_offset_max_left" default="0.15"/>      <!-- m，车体横向偏移绝对值上限；0 关闭补偿 -->
   <arg name="flow3_stage_distance" default="0.5"/>      <!-- m，安全区入口到对位点 -->
-  <arg name="flow3_push_distance" default="0.5"/>       <!-- m，对位点再前推距离 -->
+  <arg name="flow3_push_distance" default="0.5"/>       <!-- m，对位点总前推距离（含左摆后前移） -->
   <arg name="flow3_sub_area_offset" default="0.19"/>     <!-- m，物资横向距离，面向入口取左侧 -->
   <!-- 伤员投送参数单独配置；当前数值与物资相同，后续可单独修改。 -->
   <arg name="flow3_casualty_stage_distance" default="0.5"/>  <!-- m，伤员对位点距离 -->
-  <arg name="flow3_casualty_push_distance" default="0.5"/>   <!-- m，伤员再前推距离 -->
+  <arg name="flow3_casualty_push_distance" default="0.5"/>  <!-- m，伤员总前推距离（含左摆后前移） -->
   <arg name="flow3_casualty_sub_area_offset" default="0.19"/> <!-- m，伤员横向距离，面向入口取右侧 -->
   <arg name="flow3_zone_margin" default="0.10"/>         <!-- m，安全区矩形外扩 -->
   <arg name="flow3_map_rotation_deg" default="0"/>    <!-- deg，规划路线在地图系额外逆时针旋转 -->
-  <arg name="flow3_pre_push_distance" default="0.12"/>   <!-- m，145° 预推距离 -->
+  <arg name="flow3_pre_push_distance" default="0.11"/>   <!-- m，145° 预推距离 -->
   <arg name="flow3_pre_push_speed" default="0.08"/>      <!-- m/s，145° 预推速度 -->
+  <arg name="flow3_pre_push_swing_advance" default="0.13"/> <!-- m，前推前左摆后沿安全区入口方向前进，计入总前推距离 -->
+  <arg name="flow3_swing_nearby_radius" default="0.3"/> <!-- m，目标物外该半径内无其他前方物块则跳过摆头；0 关闭检查 -->
+  <arg name="flow3_pre_push_swing_overshoot_deg" default="15.0"/> <!-- deg，推送前回正多过冲角度，再回到中心 -->
   <arg name="flow3_transport_speed" default="0.30"/>     <!-- m/s，145° 运输限速 -->
   <arg name="flow3_transport_pos_gain" default="1.5"/>   <!-- 1/s，位置误差->速度 -->
   <arg name="flow3_transport_yaw_gain" default="2.0"/>   <!-- 1/s，角度误差->角速度 -->
@@ -250,6 +280,16 @@
 
   <node pkg="rescue_control" type="decision_node" name="decision_node" output="screen">
     <rosparam command="load" file="$(arg dataset_capture_config)" ns="dataset_capture"/>
+    <param name="planning_enabled" value="$(arg planning_enabled)"/>
+    <param name="planning_robot_radius" value="$(arg planning_robot_radius)"/>
+    <param name="planning_margin" value="$(arg planning_margin)"/>
+    <param name="planning_target_margin" value="$(arg planning_target_margin)"/>
+    <param name="planning_corner_inner" value="$(arg planning_corner_inner)"/>
+    <param name="planning_horizon" value="$(arg planning_horizon)"/>
+    <param name="planning_braking_deceleration" value="$(arg planning_braking_deceleration)"/>
+    <param name="planning_resolution" value="$(arg planning_resolution)"/>
+    <param name="planning_frame" value="$(arg planning_frame)"/>
+    <rosparam param="planning_extra_rectangles" subst_value="true">$(arg planning_extra_rectangles)</rosparam>
     <param name="flow3_test_target_class" value="$(arg flow3_test_target_class)"/>
     <param name="tree_file" value="$(arg tree_file)"/>
     <param name="tick_rate" value="$(arg tick_rate)"/>
@@ -258,6 +298,7 @@
     <param name="center_test_pos_tol" value="$(arg center_test_pos_tol)"/>
     <param name="center_test_timeout" value="$(arg center_test_timeout)"/>
     <param name="departure_speed" value="$(arg departure_speed)"/>
+    <param name="departure_reverse" value="$(arg departure_reverse)"/>
     <param name="departure_distance" value="$(arg departure_distance)"/>
     <param name="departure_timeout" value="$(arg departure_timeout)"/>
     <param name="departure_yaw_kp" value="$(arg departure_yaw_kp)"/>
@@ -334,6 +375,7 @@
     <param name="bump_rest_settle" value="$(arg bump_rest_settle)"/>
     <param name="bump_clear_backoff_speed" value="$(arg bump_clear_backoff_speed)"/>
     <param name="bump_clear_backoff_max" value="$(arg bump_clear_backoff_max)"/>
+    <param name="bump_clear_fixed_backoff" value="$(arg bump_clear_fixed_backoff)"/>
     <param name="bump_clear_dwell" value="$(arg bump_clear_dwell)"/>
     <param name="target_class_mask" value="$(arg target_class_mask)"/>
     <param name="target_min_conf" value="$(arg target_min_conf)"/>
@@ -364,6 +406,9 @@
     <param name="fine_stall_pause" value="$(arg fine_stall_pause)"/>
     <param name="fine_stall_max_pauses" value="$(arg fine_stall_max_pauses)"/>
     <param name="fine_stall_lateral_tol" value="$(arg fine_stall_lateral_tol)"/>
+    <param name="fine_blocked_backoff_distance" value="$(arg fine_blocked_backoff_distance)"/>
+    <param name="fine_blocked_backoff_speed" value="$(arg fine_blocked_backoff_speed)"/>
+    <param name="fine_blocked_backoff_timeout" value="$(arg fine_blocked_backoff_timeout)"/>
     <param name="gate_guard_window" value="$(arg gate_guard_window)"/>
     <param name="gate_guard_min_suitable" value="$(arg gate_guard_min_suitable)"/>
     <param name="gate_guard_timeout" value="$(arg gate_guard_timeout)"/>
@@ -378,6 +423,7 @@
     <param name="capture_micro_settle" value="$(arg capture_micro_settle)"/>
     <param name="capture_push_speed" value="$(arg capture_push_speed)"/>
     <param name="capture_push_distance" value="$(arg capture_push_distance)"/>
+    <param name="enclose_max_attempts" value="$(arg enclose_max_attempts)"/>
     <param name="capture_push_settle" value="$(arg capture_push_settle)"/>
     <param name="capture_backoff_speed" value="$(arg capture_backoff_speed)"/>
     <param name="capture_backoff_distance" value="$(arg capture_backoff_distance)"/>
@@ -414,6 +460,15 @@
     <param name="post_enclose_turn_wz" value="$(arg post_enclose_turn_wz)"/>
     <param name="post_enclose_settle" value="$(arg post_enclose_settle)"/>
     <param name="post_enclose_timeout" value="$(arg post_enclose_timeout)"/>
+    <param name="chassis_swing_enable" value="$(arg chassis_swing_enable)"/>
+    <param name="chassis_swing_amplitude_deg" value="$(arg chassis_swing_amplitude_deg)"/>
+    <param name="chassis_swing_wz_max" value="$(arg chassis_swing_wz_max)"/>
+    <param name="chassis_swing_tol_deg" value="$(arg chassis_swing_tol_deg)"/>
+    <param name="chassis_swing_timeout" value="$(arg chassis_swing_timeout)"/>
+    <param name="chassis_swing_normal_amplitude_deg" value="$(arg chassis_swing_normal_amplitude_deg)"/>
+    <param name="chassis_swing_normal_wz_max" value="$(arg chassis_swing_normal_wz_max)"/>
+    <param name="chassis_swing_normal_tol_deg" value="$(arg chassis_swing_normal_tol_deg)"/>
+    <param name="chassis_swing_normal_timeout" value="$(arg chassis_swing_normal_timeout)"/>
     <param name="flow3_offset_perception_ns" value="$(arg flow3_offset_perception_ns)"/>
     <param name="flow3_offset_max_age" value="$(arg flow3_offset_max_age)"/>
     <param name="flow3_offset_min_score" value="$(arg flow3_offset_min_score)"/>
@@ -429,6 +484,9 @@
     <param name="flow3_map_rotation_deg" value="$(arg flow3_map_rotation_deg)"/>
     <param name="flow3_pre_push_distance" value="$(arg flow3_pre_push_distance)"/>
     <param name="flow3_pre_push_speed" value="$(arg flow3_pre_push_speed)"/>
+    <param name="flow3_pre_push_swing_advance" value="$(arg flow3_pre_push_swing_advance)"/>
+    <param name="flow3_swing_nearby_radius" value="$(arg flow3_swing_nearby_radius)"/>
+    <param name="flow3_pre_push_swing_overshoot_deg" value="$(arg flow3_pre_push_swing_overshoot_deg)"/>
     <param name="flow3_transport_speed" value="$(arg flow3_transport_speed)"/>
     <param name="flow3_transport_pos_gain" value="$(arg flow3_transport_pos_gain)"/>
     <param name="flow3_transport_yaw_gain" value="$(arg flow3_transport_yaw_gain)"/>

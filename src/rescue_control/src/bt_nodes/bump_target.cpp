@@ -36,10 +36,10 @@ double wrapPi(double angle)
 }  // namespace
 
 BumpTarget::BumpTarget(const std::string& name, const BT::NodeConfig& config,
-                       ros::Publisher* cmd_vel_pub, ros::Publisher* servo_pub,
+                       MotionPlanner* motion_planner, ros::Publisher* servo_pub,
                        WorldModel* world)
   : BT::StatefulActionNode(name, config)
-  , cmd_vel_pub_(cmd_vel_pub)
+  , motion_planner_(motion_planner)
   , servo_pub_(servo_pub)
   , world_(world)
 {}
@@ -67,13 +67,13 @@ BT::PortsList BumpTarget::providedPorts()
                                  "align angular velocity clamp, rad/s"),
            BT::InputPort<double>("align_timeout", 4.0,
                                  "align timeout, s"),
-           BT::InputPort<double>("backoff_distance", 0.08,
+           BT::InputPort<double>("backoff_distance", 0.12,
                                  "reverse distance before aiming, m"),
            BT::InputPort<double>("backoff_speed", 0.15,
                                  "reverse speed, m/s"),
            BT::InputPort<double>("backoff_settle", 0.1,
                                  "settle after reverse, s"),
-           BT::InputPort<double>("bump_distance", 0.25,
+           BT::InputPort<double>("bump_distance", 0.20,
                                  "effective forward push past contact, m"),
            BT::InputPort<double>("bump_speed", 0.35,
                                  "forward bump speed, m/s"),
@@ -83,7 +83,7 @@ BT::PortsList BumpTarget::providedPorts()
                                  "heading hold clamp during bump, rad/s"),
            BT::InputPort<double>("bump_settle", 0.1,
                                  "settle after bump, s"),
-           BT::InputPort<double>("exit_backoff_distance", 0.05,
+           BT::InputPort<double>("exit_backoff_distance", 0.03,
                                  "reverse distance after bump before lifting, m"),
            BT::InputPort<double>("exit_backoff_speed", 0.15,
                                  "exit reverse speed, m/s"),
@@ -96,9 +96,12 @@ BT::PortsList BumpTarget::providedPorts()
            BT::InputPort<double>("clear_backoff_speed", 0.20,
                                  "reverse speed while clearing capture range, "
                                  "m/s"),
-           BT::InputPort<double>("clear_backoff_max", 1.0,
+           BT::InputPort<double>("clear_backoff_max", 0.08,
                                  "max reverse distance while clearing capture "
                                  "range, m"),
+           BT::InputPort<double>("clear_fixed_backoff", 0.08,
+                                 "fixed reverse distance when capture range still "
+                                 "has blocks after bump, m"),
            BT::InputPort<double>("clear_dwell", 0.15,
                                  "capture range must stay empty this long, s"),
            BT::InputPort<int>("max_attempts", 3,
@@ -136,6 +139,7 @@ BT::NodeStatus BumpTarget::onStart()
       !getInput("rest_settle", rest_settle_) ||
       !getInput("clear_backoff_speed", clear_backoff_speed_) ||
       !getInput("clear_backoff_max", clear_backoff_max_) ||
+      !getInput("clear_fixed_backoff", clear_fixed_backoff_) ||
       !getInput("clear_dwell", clear_dwell_) ||
       !getInput("max_attempts", max_attempts_))
   {
@@ -158,7 +162,8 @@ BT::NodeStatus BumpTarget::onStart()
       !std::isfinite(exit_backoff_speed_) || !std::isfinite(timeout_) ||
       !std::isfinite(rest_angle_deg_) || !std::isfinite(rest_settle_) ||
       !std::isfinite(clear_backoff_speed_) ||
-      !std::isfinite(clear_backoff_max_) || !std::isfinite(clear_dwell_) ||
+      !std::isfinite(clear_backoff_max_) ||
+      !std::isfinite(clear_fixed_backoff_) || !std::isfinite(clear_dwell_) ||
       odom_timeout_ <= 0.0 || servo_settle_ < 0.0 ||
       feedback_timeout_ <= 0.0 || wait_timeout_ <= 0.0 || align_tol_ <= 0.0 ||
       align_gain_ <= 0.0 || align_max_wz_ <= 0.0 || align_timeout_ <= 0.0 ||
@@ -168,7 +173,8 @@ BT::NodeStatus BumpTarget::onStart()
       exit_backoff_distance_ < 0.0 || exit_backoff_speed_ <= 0.0 ||
       min_confidence_ < 0.0 || min_confidence_ > 1.0 || timeout_ <= 0.0 ||
       rest_settle_ < 0.0 || clear_backoff_speed_ <= 0.0 ||
-      clear_backoff_max_ <= 0.0 || clear_dwell_ < 0.0)
+      clear_backoff_max_ <= 0.0 || clear_fixed_backoff_ <= 0.0 ||
+      clear_dwell_ < 0.0)
   {
     ROS_ERROR("[BumpTarget:%s] invalid parameter", name().c_str());
     publishZero();
@@ -180,7 +186,7 @@ BT::NodeStatus BumpTarget::onStart()
   {
     ROS_WARN("[BumpTarget:%s] invalid max_attempts %d, using 3",
              name().c_str(), max_attempts_);
-    max_attempts_ = 3;
+    max_attempts_ = 2;
   }
 
   if (align_tol_ >= 0.5)
@@ -228,6 +234,7 @@ BT::NodeStatus BumpTarget::onStart()
     return BT::NodeStatus::FAILURE;
   }
   const int attempt = world_->incrementBumpAttemptCount();
+  first_bump_attempt_ = (attempt == 1);
 
   const auto now = std::chrono::steady_clock::now();
   start_time_ = now;
@@ -243,6 +250,7 @@ BT::NodeStatus BumpTarget::onStart()
   bump_runup_ = 0.0;
   bump_forward_target_ = 0.0;
   have_clear_ = false;
+  clear_use_fixed_ = false;
   phase_ = Phase::kWaitFeedback;
   publishZero();
   setOutput("bumped_distance", 0.0);
@@ -251,14 +259,15 @@ BT::NodeStatus BumpTarget::onStart()
            "m/s settle=%.2f; aim err_u->0 tol=%.3f min_conf=%.2f gain=%.2f "
            "max_wz=%.2f timeout=%.1f; frame %.1f deg settle=%.2f; bump push "
            "%.3f m at %.3f m/s; exit backoff %.3f m at %.3f m/s; rest %.1f deg "
-           "settle=%.2f; clear capture range at %.3f m/s max %.3f m dwell=%.2f s; "
-           "overall timeout=%.1f s",
+           "settle=%.2f; clear capture range at %.3f m/s max %.3f m fixed %.3f m "
+           "dwell=%.2f s; overall timeout=%.1f s",
            name().c_str(), attempt, max_attempts_, backoff_distance_,
            backoff_speed_, backoff_settle_, align_tol_, min_confidence_,
            align_gain_, align_max_wz_, align_timeout_, angle_deg_,
            servo_settle_, bump_distance_, bump_speed_, exit_backoff_distance_,
            exit_backoff_speed_, rest_angle_deg_, rest_settle_,
-           clear_backoff_speed_, clear_backoff_max_, clear_dwell_, timeout_);
+           clear_backoff_speed_, clear_backoff_max_, clear_fixed_backoff_,
+           clear_dwell_, timeout_);
   return BT::NodeStatus::RUNNING;
 }
 
@@ -380,6 +389,8 @@ BT::NodeStatus BumpTarget::onRunning()
     {
       const bool fresh = world_->fineAlignFresh(feedback_timeout_);
       const FineAlignInfo& fb = world_->fineAlign();
+      if (fresh && fb.state == "rule_target_rejected")
+        return finish(false, "target rejected by rule map");
       bool usable = fresh && fb.valid && fb.confidence >= min_confidence_;
       if (usable)
       {
@@ -505,6 +516,7 @@ BT::NodeStatus BumpTarget::onRunning()
       const double wz = std::clamp(bump_yaw_gain_ * yaw_err, -bump_max_wz_,
                                    bump_max_wz_);
       publish(bump_speed_, wz);
+      if (motion_planner_->lastBlocked()) return finish(false, "planning blocked bump");
       if (secondsSince(last_log_) >= 0.3)
       {
         last_log_ = now;
@@ -575,15 +587,18 @@ BT::NodeStatus BumpTarget::onRunning()
         move_x0_ = world_->odom().x;
         move_y0_ = world_->odom().y;
         have_clear_ = false;
+        clear_use_fixed_ = first_bump_attempt_;
         clear_since_ = now;
         last_progress_ = 0.0;
         stall_time_ = now;
         phase_ = Phase::kClearBackoff;
         phase_start_ = now;
         ROS_INFO("[BumpTarget:%s] frame at %.1f deg; reverse until capture "
-                 "range has no block (max %.3f m at %.3f m/s)",
+                 "range has no block (max %.3f m at %.3f m/s); first bump=%d, "
+                 "fixed clear backoff %.3f m",
                  name().c_str(), rest_angle_deg_, clear_backoff_max_,
-                 clear_backoff_speed_);
+                 clear_backoff_speed_, first_bump_attempt_ ? 1 : 0,
+                 clear_fixed_backoff_);
       }
       return BT::NodeStatus::RUNNING;
 
@@ -599,7 +614,7 @@ BT::NodeStatus BumpTarget::onRunning()
       bool clear = false;
       int in_frame = -1;
       std::string gate_state = "unavailable";
-      if (world_->frameGateFresh(feedback_timeout_))
+      if (!clear_use_fixed_ && world_->frameGateFresh(feedback_timeout_))
       {
         const FrameGateInfo& gate = world_->frameGate();
         if (gate.received && gate.valid && gate.frame_known)
@@ -613,7 +628,7 @@ BT::NodeStatus BumpTarget::onRunning()
         }
       }
 
-      if (gate_ok)
+      if (!clear_use_fixed_ && gate_ok)
       {
         if (clear)
         {
@@ -633,10 +648,26 @@ BT::NodeStatus BumpTarget::onRunning()
         else
         {
           have_clear_ = false;
+          clear_use_fixed_ = true;
+          ROS_INFO("[BumpTarget:%s] capture range still has block after bump "
+                   "(in_frame=%d state=%s); ignore frame gate, reverse fixed "
+                   "%.3f m", name().c_str(), in_frame, gate_state.c_str(),
+                   clear_fixed_backoff_);
         }
       }
 
-      if (moved >= clear_backoff_max_)
+      if (clear_use_fixed_)
+      {
+        if (moved >= clear_fixed_backoff_)
+        {
+          char reason[128];
+          std::snprintf(reason, sizeof(reason),
+                        "fixed clear backoff %.3f m complete after bump",
+                        moved);
+          return finish(true, reason);
+        }
+      }
+      else if (moved >= clear_backoff_max_)
       {
         char reason[128];
         std::snprintf(reason, sizeof(reason),
@@ -666,10 +697,19 @@ BT::NodeStatus BumpTarget::onRunning()
       if (secondsSince(last_log_) >= 0.5)
       {
         last_log_ = now;
-        ROS_INFO("[BumpTarget:%s] clearing capture range: backed %.3f / %.3f m "
-                 "in_frame=%d state=%s clear=%d", name().c_str(), moved,
-                 clear_backoff_max_, in_frame, gate_state.c_str(),
-                 clear ? 1 : 0);
+        if (clear_use_fixed_)
+        {
+          ROS_INFO("[BumpTarget:%s] fixed clear backoff: backed %.3f / %.3f m "
+                   "(frame gate ignored)", name().c_str(), moved,
+                   clear_fixed_backoff_);
+        }
+        else
+        {
+          ROS_INFO("[BumpTarget:%s] clearing capture range: backed %.3f / %.3f "
+                   "m in_frame=%d state=%s clear=%d", name().c_str(), moved,
+                   clear_backoff_max_, in_frame, gate_state.c_str(),
+                   clear ? 1 : 0);
+        }
       }
       return BT::NodeStatus::RUNNING;
     }
@@ -698,7 +738,7 @@ void BumpTarget::publish(double vx, double wz)
   geometry_msgs::Twist msg;
   msg.linear.x = vx;
   msg.angular.z = wz;
-  cmd_vel_pub_->publish(msg);
+  motion_planner_->publish(msg);
 }
 
 void BumpTarget::publishZero()

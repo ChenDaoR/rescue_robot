@@ -1,4 +1,5 @@
 #pragma once
+#include <rescue_control/decision/motion_planner.h>
 
 #include <behaviortree_cpp/bt_factory.h>
 #include <ros/ros.h>
@@ -23,7 +24,7 @@ class FineAlign : public BT::StatefulActionNode
 {
 public:
   FineAlign(const std::string& name, const BT::NodeConfig& config,
-            ros::Publisher* cmd_vel_pub, const WorldModel* world);
+            MotionPlanner* motion_planner, WorldModel* world);
 
   static BT::PortsList providedPorts();
   BT::NodeStatus onStart() override;
@@ -36,14 +37,16 @@ private:
     kWaitingFeedback,
     kRunning,
     kStopping,
+    kBlockedBackoff,
     kDone
   };
 
   void publish(double vx, double vy, double wz);
   void publishZero();
+  void skipCurrentTarget(double backed_off_m);
 
-  ros::Publisher* cmd_vel_pub_;
-  const WorldModel* world_;
+  MotionPlanner* motion_planner_;
+  WorldModel* world_;
 
   double feedback_timeout_ = 0.3;
   double wait_timeout_ = 3.0;
@@ -61,6 +64,9 @@ private:
   double stall_pause_ = 0.8;
   int stall_max_pauses_ = 1;
   double stall_lateral_tol_ = 0.2;
+  double blocked_backoff_distance_ = 0.12;
+  double blocked_backoff_speed_ = 0.15;
+  double blocked_backoff_timeout_ = 2.0;
 
   Phase phase_ = Phase::kWaitingFeedback;
   bool saw_feedback_ = false;
@@ -82,6 +88,12 @@ private:
   double stall_best_err_v_ = 0.0;
   std::chrono::steady_clock::time_point stall_start_{};
   std::chrono::steady_clock::time_point stall_pause_start_{};
+  // 规划层完全阻断时的安全退离，避免每 tick 立刻失败形成无限重试。
+  double blocked_vx_ = 0.0;
+  double blocked_vy_ = 0.0;
+  double blocked_x0_ = 0.0;
+  double blocked_y0_ = 0.0;
+  std::chrono::steady_clock::time_point blocked_start_{};
 };
 
 }  // namespace rescue_control

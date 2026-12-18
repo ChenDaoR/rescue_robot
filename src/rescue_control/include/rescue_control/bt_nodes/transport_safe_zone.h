@@ -1,4 +1,5 @@
 #pragma once
+#include <rescue_control/decision/motion_planner.h>
 
 #include <behaviortree_cpp/bt_factory.h>
 #include <ros/ros.h>
@@ -35,9 +36,8 @@ class TransportToSafeZone : public BT::StatefulActionNode
 {
 public:
   TransportToSafeZone(const std::string& name, const BT::NodeConfig& config,
-                      ros::Publisher* cmd_vel_pub,
-                      ros::Publisher* cmd_pose_pub,
-                      ros::Publisher* servo_pub, const WorldModel* world,
+                      MotionPlanner* motion_planner,
+                      ros::Publisher* servo_pub, WorldModel* world,
                       const TransportPushConfig* push_config);
 
   static BT::PortsList providedPorts();
@@ -50,11 +50,14 @@ private:
   {
     kVerifyContent,
     kPrePush,
+    kPreTransportSwing,
     kTransportSettle,
     kPlan,
     kTranslate,
     kRotateToEntry,
     kPoseSettle,
+    kPrePushSwing,
+    kPrePushAdvance,
     kPushArm,
     kPush,
     kPushSettle,
@@ -72,13 +75,17 @@ private:
   std::optional<double> measurePushOffset() const;
   bool evaluateContentFrame(bool& good, std::string& reason) const;
   BT::NodeStatus beginPrePush(const std::chrono::steady_clock::time_point& now);
+  bool beginSwing(const std::chrono::steady_clock::time_point& now,
+                  bool require_nearby);
+  bool hasNearbyOtherFrontBlock(double radius, bool& fresh) const;
+  BT::NodeStatus beginPushArm(const std::chrono::steady_clock::time_point& now);
   BT::NodeStatus beginPush();
   BT::NodeStatus fail(const std::string& reason);
+  BT::NodeStatus failContentCheck(const std::string& reason);
 
-  ros::Publisher* cmd_vel_pub_;
-  ros::Publisher* cmd_pose_pub_;
+  MotionPlanner* motion_planner_;
   ros::Publisher* servo_pub_;
-  const WorldModel* world_;
+  WorldModel* world_;
   const TransportPushConfig* push_config_;
 
   bool alignment_only_ = false;
@@ -86,6 +93,7 @@ private:
   int target_class_ = 0;
   int capture_target_count_ = 1;
   bool content_check_enable_ = true;
+  int enclose_max_attempts_ = 3;
   int target_class_mask_ = 13;
   double content_check_min_score_ = 0.5;
   double content_check_window_ = 0.5;
@@ -98,12 +106,12 @@ private:
   double content_check_detect_timeout_ = 0.3;
   double push_target_left_ = 0.0;
   double stage_distance_ = 0.38;
-  double push_distance_ = 0.35;
+  double push_distance_ = 0.5;
   // 到中心线的横向距离（m），取绝对值；类别决定半区。
   double sub_area_offset_ = 0.19;
   // 保留板端新增的伤员独立投送参数。
   double casualty_stage_distance_ = 0.38;
-  double casualty_push_distance_ = 0.35;
+  double casualty_push_distance_ = 0.5;
   double casualty_sub_area_offset_ = 0.19;
   double zone_margin_ = 0.10;
   double map_rotation_deg_ = 0.0;
@@ -130,6 +138,15 @@ private:
   double handoff_speed_ = 0.15;
   double handoff_spin_wz_ = 1.0;
   double handoff_settle_ = 0.2;
+  bool swing_enable_ = true;
+  double swing_amplitude_deg_ = 60.0;
+  double swing_wz_max_ = 2.0;
+  double swing_tol_deg_ = 1.5;
+  double swing_timeout_ = 8.0;
+  double swing_normal_amplitude_deg_ = 30.0;
+  double swing_normal_wz_max_ = 1.5;
+  double swing_normal_tol_deg_ = 1.5;
+  double swing_normal_timeout_ = 8.0;
   bool return_to_center_ = false;
   double center_return_offset_ = 0.35;
   double odom_timeout_ = 0.5;
@@ -157,6 +174,19 @@ private:
   double push_y0_ = 0.0;
   double handoff_out_x_ = 0.0;
   double handoff_out_y_ = 0.0;
+  double swing_yaw0_ = 0.0;
+  int swing_stage_ = 0;
+  bool swing_first_round_ = true;
+  double swing_active_amplitude_deg_ = 0.0;
+  double swing_active_wz_max_ = 0.0;
+  double swing_active_tol_deg_ = 0.0;
+  double swing_active_timeout_ = 0.0;
+  double swing_nearby_radius_ = 0.3;
+  double pre_push_swing_advance_ = 0.13;
+  double pre_push_swing_overshoot_deg_ = 15.0;
+  double pre_push_origin_x_ = 0.0;
+  double pre_push_origin_y_ = 0.0;
+  bool pre_push_origin_valid_ = false;
   bool handoff_done_ = false;
 };
 

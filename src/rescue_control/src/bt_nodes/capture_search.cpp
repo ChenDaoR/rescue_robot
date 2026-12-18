@@ -30,10 +30,10 @@ double wrapPi(double angle)
 
 AdaptiveCaptureSearch::AdaptiveCaptureSearch(
     const std::string& name, const BT::NodeConfig& config,
-    ros::Publisher* cmd_vel_pub, ros::Publisher* servo_pub,
+    MotionPlanner* motion_planner, ros::Publisher* servo_pub,
     const WorldModel* world)
   : BT::StatefulActionNode(name, config)
-  , cmd_vel_pub_(cmd_vel_pub)
+  , motion_planner_(motion_planner)
   , servo_pub_(servo_pub)
   , world_(world)
 {}
@@ -687,7 +687,7 @@ void AdaptiveCaptureSearch::publish(double vx, double vy, double wz)
   msg.linear.x = vx;
   msg.linear.y = vy;
   msg.angular.z = wz;
-  cmd_vel_pub_->publish(msg);
+  motion_planner_->publish(msg);
 }
 
 void AdaptiveCaptureSearch::publishZero()

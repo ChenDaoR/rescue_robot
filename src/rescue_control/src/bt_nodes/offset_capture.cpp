@@ -21,10 +21,10 @@ double secondsSince(const std::chrono::steady_clock::time_point& t)
 
 OffsetCapture::OffsetCapture(const std::string& name,
                              const BT::NodeConfig& config,
-                             ros::Publisher* cmd_vel_pub,
+                             MotionPlanner* motion_planner,
                              const WorldModel* world)
   : BT::StatefulActionNode(name, config)
-  , cmd_vel_pub_(cmd_vel_pub)
+  , motion_planner_(motion_planner)
   , world_(world)
 {}
 
@@ -266,7 +266,7 @@ void OffsetCapture::publish(double vx, double vy)
   geometry_msgs::Twist msg;
   msg.linear.x = vx;
   msg.linear.y = vy;
-  cmd_vel_pub_->publish(msg);
+  motion_planner_->publish(msg);
 }
 
 void OffsetCapture::publishZero()

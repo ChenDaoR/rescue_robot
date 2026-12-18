@@ -1,4 +1,5 @@
 #pragma once
+#include <rescue_control/decision/motion_planner.h>
 
 #include <behaviortree_cpp/bt_factory.h>
 #include <ros/ros.h>
@@ -18,7 +19,7 @@ class ScatterAction : public BT::StatefulActionNode
 {
 public:
   ScatterAction(const std::string& name, const BT::NodeConfig& config,
-                ros::Publisher* cmd_vel_pub, ros::Publisher* servo_pub,
+                MotionPlanner* motion_planner, ros::Publisher* servo_pub,
                 const WorldModel* world);
 
   static BT::PortsList providedPorts();
@@ -45,7 +46,7 @@ private:
   double movedSince(double x0, double y0) const;
   BT::NodeStatus finish(bool success, const std::string& reason);
 
-  ros::Publisher* cmd_vel_pub_;
+  MotionPlanner* motion_planner_;
   ros::Publisher* servo_pub_;
   const WorldModel* world_;
 

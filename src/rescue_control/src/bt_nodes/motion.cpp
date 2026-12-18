@@ -20,9 +20,9 @@ double secondsSince(const std::chrono::steady_clock::time_point& t)
 }  // namespace
 
 CmdVelFor::CmdVelFor(const std::string& name, const BT::NodeConfig& config,
-                     ros::Publisher* cmd_vel_pub)
+                     MotionPlanner* motion_planner)
   : BT::StatefulActionNode(name, config)
-  , cmd_vel_pub_(cmd_vel_pub)
+  , motion_planner_(motion_planner)
 {}
 
 BT::PortsList CmdVelFor::providedPorts()
@@ -70,6 +70,12 @@ BT::NodeStatus CmdVelFor::onStart()
   ROS_INFO("[CmdVelFor:%s] start vx=%.3f m/s wz=%.3f rad/s duration=%.2f s",
            name().c_str(), vx_, wz_, duration);
   publish(vx_, wz_);
+  if (motion_planner_->lastBlocked())
+  {
+    started_ = false;
+    ROS_WARN("[CmdVelFor:%s] planning blocked motion", name().c_str());
+    return BT::NodeStatus::FAILURE;
+  }
   return BT::NodeStatus::RUNNING;
 }
 
@@ -93,6 +99,12 @@ BT::NodeStatus CmdVelFor::onRunning()
   }
 
   publish(vx_, wz_);
+  if (motion_planner_->lastBlocked())
+  {
+    started_ = false;
+    ROS_WARN("[CmdVelFor:%s] planning blocked motion", name().c_str());
+    return BT::NodeStatus::FAILURE;
+  }
   return BT::NodeStatus::RUNNING;
 }
 
@@ -112,7 +124,7 @@ void CmdVelFor::publish(double vx, double wz)
   geometry_msgs::Twist msg;
   msg.linear.x = vx;
   msg.angular.z = wz;
-  cmd_vel_pub_->publish(msg);
+  motion_planner_->publish(msg);
 }
 
 void CmdVelFor::publishZero()
@@ -122,10 +134,10 @@ void CmdVelFor::publishZero()
 
 CmdVelUntilDistance::CmdVelUntilDistance(const std::string& name,
                                          const BT::NodeConfig& config,
-                                         ros::Publisher* cmd_vel_pub,
+                                         MotionPlanner* motion_planner,
                                          const WorldModel* world)
   : BT::StatefulActionNode(name, config)
-  , cmd_vel_pub_(cmd_vel_pub)
+  , motion_planner_(motion_planner)
   , world_(world)
 {}
 
@@ -283,6 +295,12 @@ BT::NodeStatus CmdVelUntilDistance::onRunning()
       }
 
       publish(vx_, wz_);
+      if (motion_planner_->lastBlocked())
+      {
+        phase_ = Phase::kDone;
+        ROS_WARN("[CmdVelUntilDistance:%s] planning blocked motion", name().c_str());
+        return BT::NodeStatus::FAILURE;
+      }
       return BT::NodeStatus::RUNNING;
     }
 
@@ -315,7 +333,7 @@ void CmdVelUntilDistance::publish(double vx, double wz)
   geometry_msgs::Twist msg;
   msg.linear.x = vx;
   msg.angular.z = wz;
-  cmd_vel_pub_->publish(msg);
+  motion_planner_->publish(msg);
 }
 
 void CmdVelUntilDistance::publishZero()
@@ -346,10 +364,10 @@ double CmdVelUntilDistance::traveled() const
 
 DriveToFieldCenter::DriveToFieldCenter(const std::string& name,
                                        const BT::NodeConfig& config,
-                                       ros::Publisher* cmd_vel_pub,
+                                       MotionPlanner* motion_planner,
                                        const WorldModel* world)
   : BT::StatefulActionNode(name, config)
-  , cmd_vel_pub_(cmd_vel_pub)
+  , motion_planner_(motion_planner)
   , world_(world)
 {}
 
@@ -385,7 +403,7 @@ BT::NodeStatus DriveToFieldCenter::onStart()
 
   constexpr double kDegToRad = 0.017453292519943295;
   const auto goal = fieldCenterInMap(world_->field().spawn_id,
-                                    world_->initialChassisYaw(),
+                                    world_->fieldInitialChassisYaw(),
                                     rotation_deg * kDegToRad);
   if (!goal)
   {
@@ -420,7 +438,7 @@ BT::NodeStatus DriveToFieldCenter::onRunning()
 
   if (distance <= pos_tol_)
   {
-    cmd_vel_pub_->publish(geometry_msgs::Twist{});
+    motion_planner_->publish(geometry_msgs::Twist{});
     ROS_INFO("[DriveToFieldCenter:%s] center reached: map=(%.3f,%.3f) "
              "error=%.3f m; stopped", name().c_str(), odom.x, odom.y, distance);
     return BT::NodeStatus::SUCCESS;
@@ -439,7 +457,7 @@ BT::NodeStatus DriveToFieldCenter::onRunning()
   geometry_msgs::Twist cmd;
   cmd.linear.x = scale * (c * ex + s * ey);
   cmd.linear.y = scale * (-s * ex + c * ey);
-  cmd_vel_pub_->publish(cmd);
+  if (!motion_planner_->publish(cmd)) return fail("planning blocked center approach");
 
   if (secondsSince(last_log_) >= 0.5)
   {
@@ -453,12 +471,12 @@ BT::NodeStatus DriveToFieldCenter::onRunning()
 
 void DriveToFieldCenter::onHalted()
 {
-  cmd_vel_pub_->publish(geometry_msgs::Twist{});
+  motion_planner_->publish(geometry_msgs::Twist{});
 }
 
 BT::NodeStatus DriveToFieldCenter::fail(const char* reason)
 {
-  cmd_vel_pub_->publish(geometry_msgs::Twist{});
+  motion_planner_->publish(geometry_msgs::Twist{});
   ROS_ERROR("[DriveToFieldCenter:%s] %s; stopped", name().c_str(), reason);
   return BT::NodeStatus::FAILURE;
 }

@@ -6,6 +6,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 add_compile_options(-Wall -Wextra)
 
 find_package(catkin REQUIRED COMPONENTS
+  rescue_planning
   roscpp
   std_msgs
   geometry_msgs
@@ -58,6 +59,7 @@ include_directories(
 
 catkin_package(
   CATKIN_DEPENDS
+    rescue_planning
     roscpp
     std_msgs
     geometry_msgs
@@ -105,6 +107,7 @@ add_executable(decision_node
   src/decision_node.cpp
   src/bt_nodes/dataset_capture.cpp
   src/decision/world_model.cpp
+  src/decision/motion_planner.cpp
   src/decision/field_layout.cpp
   src/bt_nodes/guards.cpp
   src/bt_nodes/log.cpp

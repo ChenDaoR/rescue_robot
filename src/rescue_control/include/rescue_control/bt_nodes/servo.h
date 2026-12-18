@@ -1,4 +1,5 @@
 #pragma once
+#include <rescue_control/decision/motion_planner.h>
 
 #include <behaviortree_cpp/bt_factory.h>
 #include <ros/ros.h>
@@ -18,7 +19,7 @@ class VisionServoCharge : public BT::StatefulActionNode
 {
 public:
   VisionServoCharge(const std::string& name, const BT::NodeConfig& config,
-                    ros::Publisher* cmd_vel_pub, ros::Publisher* servo_pub,
+                    MotionPlanner* motion_planner, ros::Publisher* servo_pub,
                     const WorldModel* world);
 
   static BT::PortsList providedPorts();
@@ -64,7 +65,7 @@ private:
   double traveled() const;
   TargetEstimate estimateTarget() const;
 
-  ros::Publisher* cmd_vel_pub_;
+  MotionPlanner* motion_planner_;
   ros::Publisher* servo_pub_;
   const WorldModel* world_;
 

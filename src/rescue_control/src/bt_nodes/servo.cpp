@@ -30,11 +30,11 @@ double wrapPi(double angle)
 
 VisionServoCharge::VisionServoCharge(const std::string& name,
                                      const BT::NodeConfig& config,
-                                     ros::Publisher* cmd_vel_pub,
+                                     MotionPlanner* motion_planner,
                                      ros::Publisher* servo_pub,
                                      const WorldModel* world)
   : BT::StatefulActionNode(name, config)
-  , cmd_vel_pub_(cmd_vel_pub)
+  , motion_planner_(motion_planner)
   , servo_pub_(servo_pub)
   , world_(world)
 {}
@@ -413,7 +413,7 @@ BT::NodeStatus VisionServoCharge::onRunning()
       }
       const double map_rotation_rad = map_rotation_deg_ * M_PI / 180.0;
       const double map_yaw_world =
-          start.yaw - world_->initialChassisYaw() - map_rotation_rad;
+          start.yaw - world_->fieldInitialChassisYaw() - map_rotation_rad;
       impact_target_yaw_map_ = wrapPi(
           impact_yaw_world_deg_ * M_PI / 180.0 - map_yaw_world);
       phase_ = Phase::kImpactTurn;
@@ -863,6 +863,7 @@ VisionServoCharge::TargetEstimate VisionServoCharge::estimateTarget() const
   int count = 0;
   for (const auto& detection : world_->blocks()->detections)
   {
+    if (!world_->detectionAllowed(detection)) continue;
     const double forward = detection.forward_m;
     const double left = detection.left_m;
     const double range = detection.range_m;
@@ -903,7 +904,7 @@ void VisionServoCharge::publish(double vx, double vy, double wz)
   msg.linear.x = vx;
   msg.linear.y = vy;
   msg.angular.z = wz;
-  cmd_vel_pub_->publish(msg);
+  motion_planner_->publish(msg);
 }
 
 void VisionServoCharge::publishZero()

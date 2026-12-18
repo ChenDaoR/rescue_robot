@@ -10,7 +10,7 @@
 
 ## 现行文档
 
-- [行为树实车手调手册](rescue/bt_manual_test.md)包含[流程三运输、推进与回场排查](rescue/bt_manual_test.md#flow3)。
+- [行为树实车手调手册](rescue/bt_manual_test.md)包含[规则地图与规划层](rescue/bt_manual_test.md#planning)及[流程三运输、推进与回场排查](rescue/bt_manual_test.md#flow3)。
 - 控制包节点、话题与参数：[src/rescue_control/README.md](../src/rescue_control/README.md)。
 - 规则与接口：[比赛规则](rescue/rules.md)、[固件接口契约](rescue/firmware_interface_contract.md)、[串口协议 v2](commu/上位机协议_v2.md)。
 - 协作规范与项目背景：[AGENTS.md](../AGENTS.md)、[PROJECT_MEMORY.md](../PROJECT_MEMORY.md)。

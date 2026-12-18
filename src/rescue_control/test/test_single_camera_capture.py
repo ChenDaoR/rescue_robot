@@ -24,6 +24,7 @@ class SingleCameraCaptureTest(unittest.TestCase):
                                score_casualty=15.0, score_material=5.0,
                                score_core=1.0, range_weight_threshold_m=1.5,
                                min_distance_for_weight_m=0.25,
+                               closer_switch_margin_m=0.10,
                                cam_hfov_deg=86.25, cam_fy_px=634.0,
                                cam_cx_px=675.0, cam_cy_px=360.0,
                                cam_pitch_deg=32.04, cam_height_m=0.15).items():
@@ -57,6 +58,37 @@ class SingleCameraCaptureTest(unittest.TestCase):
         other = dict(u=.8, v=.8, score=.9, **{'class': 0})
         self.assertEqual(self.node._current_target([other], 1), (None, 'track_lost'))
         self.assertIs(self.node._current_target([other], 1.8)[0], other)
+
+    def test_nearer_front_target_preempts_far_tracked_target(self):
+        self.node.tracked = dict(
+            u=.30, v=.30, score=.9, range_m=.80, weight=10.0, **{'class': 3})
+        far = dict(u=.31, v=.31, score=.88, range_m=.80, weight=10.0,
+                   **{'class': 3})
+        near = dict(u=.50, v=.70, score=.80, range_m=.40, weight=3.0,
+                    **{'class': 0})
+        picked, override = self.node._current_target([far, near], 1)
+        self.assertIs(picked, near)
+        self.assertIsNone(override)
+
+    def test_black_core_is_selected_last_even_when_closer(self):
+        core = dict(u=.50, v=.60, score=.95, range_m=.20, weight=7.5,
+                    **{'class': 2})
+        material = dict(u=.50, v=.65, score=.80, range_m=.80, weight=9.38,
+                        **{'class': 0})
+        picked, override = self.node._current_target([core, material], 1)
+        self.assertIs(picked, material)
+        self.assertIsNone(override)
+
+    def test_tracked_black_core_yields_to_non_core(self):
+        self.node.tracked = dict(
+            u=.50, v=.60, score=.95, range_m=.20, weight=7.5, **{'class': 2})
+        core = dict(u=.50, v=.60, score=.95, range_m=.20, weight=7.5,
+                    **{'class': 2})
+        material = dict(u=.45, v=.62, score=.80, range_m=.90, weight=8.33,
+                        **{'class': 0})
+        picked, override = self.node._current_target([core, material], 1)
+        self.assertIs(picked, material)
+        self.assertIsNone(override)
 
     def test_nonfinite_confidence_rejected(self):
         det = SimpleNamespace(class_id=0, score=float('nan'), x1=40, x2=60, y1=10, y2=30)
